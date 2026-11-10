@@ -3,14 +3,10 @@
   "framework": "nextjs",
   "buildCommand": "npm run build",
   "installCommand": "npm ci",
-  "//regions": "Frankfurt. Closest Vercel region to Nigeria with a Supabase EU region alongside it — keeping compute and database in the same region matters far more than either one's distance to the user, because a single page render makes several round trips to Postgres.",
-  "regions": [
-    "fra1"
-  ],
+  "regions": ["fra1"],
   "functions": {
     "src/app/api/webhooks/paystack/route.ts": {
-      "maxDuration": 30,
-      "//": "Verifies a signature, re-verifies against the provider, then runs the settlement RPC. Three network hops; 10s is not enough headroom."
+      "maxDuration": 30
     },
     "src/app/api/payments/initialize/route.ts": {
       "maxDuration": 20
@@ -18,7 +14,6 @@
   },
   "crons": [
     {
-      "//": "Belt-and-braces only. The authoritative schedule is pg_cron inside Postgres (migration 0008) so holds still expire if the app is down.",
       "path": "/api/cron/expire-holds",
       "schedule": "*/5 * * * *"
     },
@@ -31,7 +26,6 @@
       "schedule": "*/5 * * * *"
     },
     {
-      "//": "Pulls connected external calendars so dates booked on another platform are blocked here. Hourly, offset off the hour: the cost of being an hour stale is far lower than the cost of hammering every host-supplied URL on a round number.",
       "path": "/api/cron/sync-calendars",
       "schedule": "17 * * * *"
     }
