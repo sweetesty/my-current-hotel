@@ -122,6 +122,71 @@
   --ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+/* ============================================================================
+   @theme — what makes the tokens into UTILITIES
+   ============================================================================
+
+   Tailwind v4 generates `bg-brand`, `text-fg`, `border-border` and the rest
+   ONLY from names declared inside `@theme`. A variable defined in `:root`
+   alone is a perfectly good CSS variable and produces no class at all.
+
+   Everything below was in :root and nowhere else, so every one of those
+   utilities silently matched no rule: the markup said `bg-brand`, the
+   stylesheet had no `.bg-brand`, and the page fell back to the browser's
+   defaults — black text on white, no brand colour anywhere on the site.
+
+   `inline` is the important keyword. It tells Tailwind to emit
+   `var(--color-brand)` rather than copying the literal value into every
+   utility — so when the dark block below reassigns --brand, every class that
+   uses it follows. Without `inline`, dark mode would be baked out at build
+   time and the toggle would change nothing.
+   ========================================================================== */
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-bg-subtle: var(--bg-subtle);
+  --color-bg-muted: var(--bg-muted);
+
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-surface-overlay: var(--surface-overlay);
+  --color-surface-inverse: var(--surface-inverse);
+
+  --color-border: var(--border);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-strong: var(--border-strong);
+
+  --color-fg: var(--fg);
+  --color-fg-muted: var(--fg-muted);
+  --color-fg-subtle: var(--fg-subtle);
+  --color-fg-inverse: var(--fg-inverse);
+  --color-fg-on-image: var(--fg-on-image);
+
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-active: var(--brand-active);
+  --color-brand-fg: var(--brand-fg);
+  --color-brand-subtle: var(--brand-subtle);
+  --color-brand-subtle-fg: var(--brand-subtle-fg);
+
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-subtle: var(--accent-subtle);
+  --color-accent-subtle-fg: var(--accent-subtle-fg);
+
+  --color-success: var(--success);
+  --color-success-bg: var(--success-bg);
+  --color-success-fg: var(--success-fg);
+
+  --color-warning: var(--warning);
+  --color-warning-bg: var(--warning-bg);
+  --color-warning-fg: var(--warning-fg);
+
+  --color-danger: var(--danger);
+  --color-danger-bg: var(--danger-bg);
+  --color-danger-fg: var(--danger-fg);
+}
+
 .dark {
   --bg: #0c100e;
   --bg-subtle: #121815;

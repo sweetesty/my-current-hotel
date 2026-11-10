@@ -15,6 +15,23 @@ const ThemeContext = React.createContext<ThemeContextValue | null>(null);
 export const STORAGE_KEY = "mch-theme";
 
 /**
+ * Light, not "system".
+ *
+ * Following the operating system meant roughly half of first-time visitors
+ * landed on the dark palette and never saw the brand at full strength — the
+ * deep green becomes a muted #4fa183 on near-black, which reads as grey at a
+ * glance. For a marketplace whose identity a stranger is meant to remember
+ * after one visit, that is a real cost.
+ *
+ * Dark mode is a preference worth honouring once somebody has EXPRESSED it:
+ * the toggle still offers light, dark and system, and the choice persists in
+ * a cookie for a year. What changed is only the assumption made before
+ * anyone has chosen — inferring it from an OS setting is not the same as
+ * being asked.
+ */
+const DEFAULT_THEME: Theme = "light";
+
+/**
  * The preference lives in a COOKIE, not localStorage.
  *
  * It used to be localStorage plus an inline <script> in <head> that applied the
@@ -93,7 +110,7 @@ function getStoredTheme(): Theme {
 }
 
 function getServerTheme(): Theme {
-  return "system";
+  return DEFAULT_THEME;
 }
 
 /**
