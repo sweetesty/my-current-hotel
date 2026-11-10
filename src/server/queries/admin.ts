@@ -1,0 +1,417 @@
+import "server-only";
+
+import { cache } from "react";
+
+import type { Booking, Property, User } from "@/lib/data/types";
+import type { CurrencyCode } from "@/lib/format";
+import { createClient } from "@/lib/supabase/server";
+
+/**
+ * Platform-wide reads, for the admin console.
+ *
+ * These are the ONLY queries in the codebase that deliberately cross user
+ * boundaries. Everything else is scoped to the signed-in person by RLS, and
+ * these are too — admins have explicit policies on each table — but the
+ * difference is worth stating in one place rather than discovering per query.
+ *
+ * None of this is the security boundary. A non-admin calling any of these
+ * gets an empty result, because the policies decide, not this module. The
+ * layout guard in app/admin/layout.tsx stops them arriving at all; if both
+ * were somehow bypassed the console would render nothing.
+ *
+ * The admin screens previously read fixtures, so moderation decisions were
+ * being made against invented listings and invented people — a reviewer could
+ * "approve" something that did not exist.
+ */
+
+/* ------------------------------------------------------------- people -- */
+
+/**
+ * A person as the console lists them.
+ *
+ * Not `User`: that type carries an email and roles, and this query reads
+ * neither. Claiming to return a User with both blank would be a lie the
+ * compiler happily accepts and a reviewer would later act on.
+ */
+export type AdminUser = {
+  id: string;
+  displayName: string;
+  givenName: string;
+  familyName: string;
+  /** Optional here, unlike on User — plenty of real accounts have no avatar. */
+  avatarUrl?: string;
+  city?: string;
+  countryCode: string;
+  identityStatus: User["identityStatus"];
+  accountStatus: User["accountStatus"];
+  isSuperhost: boolean;
+  memberSince: string;
+  preferredCurrency: CurrencyCode;
+  preferredLocale: string;
+  timezone: string;
+  roles: User["roles"];
+  /** Always empty: auth.users needs the service key. */
+  email: string;
+};
+
+export const getAllUsers = cache(async (limit = 200): Promise<AdminUser[]> => {
+  const supabase = await createClient();
+
+  const { data, error } = await supabase
+    .from("profiles")
+    .select(
+      `id, display_name, given_name, family_name, avatar_path, city, country_code,
+       identity_status, account_status, is_superhost, member_since, created_at,
+       preferred_currency, preferred_locale, timezone,
+       user_roles!user_roles_user_id_fkey ( role )`,
+    // The !hint is required, not stylistic: user_roles references profiles
+    // twice — user_id and granted_by — so an unqualified embed is ambiguous
+    // and PostgREST refuses it rather than guessing.
+    )
+    .order("created_at", { ascending: false })
+    .limit(limit);
+
+  if (error) throw new Error(`getAllUsers: ${error.message}`);
+
+  return (data ?? []).map((row) => ({
+    id: row.id as string,
+    displayName: (row.display_name ?? "Unnamed") as string,
+    givenName: (row.given_name ?? "") as string,
+    familyName: (row.family_name ?? "") as string,
+    avatarUrl: (row.avatar_path ?? undefined) as string | undefined,
+    city: (row.city ?? undefined) as string | undefined,
+    countryCode: (row.country_code ?? "NG") as string,
+    identityStatus: (row.identity_status ?? "unverified") as User["identityStatus"],
+    accountStatus: (row.account_status ?? "active") as User["accountStatus"],
+    isSuperhost: Boolean(row.is_superhost),
+    memberSince: (row.member_since ?? row.created_at) as string,
+    preferredCurrency: (row.preferred_currency ?? "NGN") as CurrencyCode,
+    preferredLocale: (row.preferred_locale ?? "en") as string,
+    timezone: (row.timezone ?? "Africa/Lagos") as string,
+    /**
+     * Roles ARE read, email is not.
+     *
+     * The users screen filters on `roles.includes("host")` and the
+     * verification queue on the same — returning an empty array made both
+     * silently show nothing, which reads as "no hosts on the platform"
+     * rather than as a missing join.
+     *
+     * Email lives in auth.users and needs the service key, so it stays out:
+     * a list of two hundred people does not need it, and the screens that
+     * do ask for one person at a time.
+     */
+    roles: ((row.user_roles ?? []) as { role: string }[]).map(
+      (entry) => entry.role,
+    ) as User["roles"],
+    email: "",
+  }));
+});
+
+/* --------------------------------------------------------- properties -- */
+
+/**
+ * A listing as the console lists it.
+ *
+ * Explicit rather than Partial<Property>, for the same reason AdminUser is
+ * explicit: Partial makes every field optional, so each call site needs a
+ * fallback for an id the database guaranteed — and it still would not carry
+ * `instanceCount`, which lives on Unit rather than Property.
+ *
+ * This says exactly what the query returns. Nothing more, and nothing
+ * optional that is not genuinely optional.
+ */
+export type AdminProperty = {
+  id: string;
+  slug: string;
+  hostId: string;
+  status: Property["status"];
+  title: string;
+  summary: string;
+  city: string;
+  countryCode: string;
+  currency: CurrencyCode;
+  ratingAvg: number;
+  ratingCount: number;
+  photoCount: number;
+  /** Denormalised on properties — see the note in the query. */
+  minNightlyMinor: number;
+  instanceCount: number;
+  propertyType: Property["propertyType"];
+  bookingMode: Property["bookingMode"];
+  createdAt: string;
+  submittedAt?: string;
+};
+
+export const getAllProperties = cache(async (limit = 200): Promise<AdminProperty[]> => {
+  const supabase = await createClient();
+
+  const { data, error } = await supabase
+    .from("properties")
+    .select(
+      `id, slug, host_id, status, city, country_code, currency, rating_avg, rating_count,
+       photo_count, instance_count, min_nightly_minor, booking_mode, created_at, submitted_at,
+       property_types ( key ),
+       property_translations ( title, summary )`,
+    )
+    .order("created_at", { ascending: false })
+    .limit(limit);
+
+  if (error) throw new Error(`getAllProperties: ${error.message}`);
+
+  return (data ?? []).map((row) => {
+    const translation = (row.property_translations as { title: string; summary: string }[] | null)?.[0];
+    return {
+      id: row.id as string,
+      slug: row.slug as string,
+      hostId: row.host_id as string,
+      status: row.status as Property["status"],
+      title: translation?.title ?? "Untitled",
+      summary: translation?.summary ?? "",
+      city: (row.city ?? "") as string,
+      countryCode: (row.country_code ?? "NG") as string,
+      currency: (row.currency ?? "NGN") as CurrencyCode,
+      ratingAvg: Number(row.rating_avg ?? 0),
+      ratingCount: Number(row.rating_count ?? 0),
+      photoCount: Number(row.photo_count ?? 0),
+      /**
+       * Denormalised on the properties row, and used instead of joining units.
+       *
+       * The directory shows a lowest price and a unit count per row. Joining
+       * every unit of every listing to compute those would be a far larger
+       * query for two numbers the database already maintains.
+       */
+      minNightlyMinor: Number(row.min_nightly_minor ?? 0),
+      instanceCount: Number(row.instance_count ?? 0),
+      propertyType: ((row.property_types as { key: string } | null)?.key ??
+        "apartment") as Property["propertyType"],
+      bookingMode: (row.booking_mode ?? "instant") as Property["bookingMode"],
+      createdAt: row.created_at as string,
+      submittedAt: (row.submitted_at ?? undefined) as string | undefined,
+    };
+  });
+});
+
+/** Listings waiting on a human. The moderation queue, oldest first. */
+export const getModerationQueue = cache(async (): Promise<AdminProperty[]> => {
+  const all = await getAllProperties(500);
+  return all
+    .filter((property) => property.status === "pending_review")
+    // Oldest first: a queue that shows the newest first leaves the host who
+    // has waited longest waiting longer still.
+    .sort((a, b) => String(a.submittedAt ?? "").localeCompare(String(b.submittedAt ?? "")));
+});
+
+/* ----------------------------------------------------------- bookings -- */
+
+export const getAllBookings = cache(async (limit = 200): Promise<Partial<Booking>[]> => {
+  const supabase = await createClient();
+
+  const { data, error } = await supabase
+    .from("bookings")
+    .select(
+      `id, booking_ref, property_id, guest_id, host_id, status, payment_status,
+       check_in, check_out, adults, children, total_minor, host_payout_minor,
+       platform_revenue_minor, listing_currency, created_at`,
+    )
+    .order("created_at", { ascending: false })
+    .limit(limit);
+
+  if (error) throw new Error(`getAllBookings: ${error.message}`);
+
+  return (data ?? []).map((row) => ({
+    id: row.id as string,
+    ref: row.booking_ref as string,
+    propertyId: row.property_id as string,
+    guestId: row.guest_id as string,
+    hostId: row.host_id as string,
+    status: row.status as Booking["status"],
+    paymentStatus: row.payment_status as Booking["paymentStatus"],
+    checkIn: row.check_in as string,
+    checkOut: row.check_out as string,
+    adults: Number(row.adults ?? 0),
+    children: Number(row.children ?? 0),
+    totalMinor: Number(row.total_minor ?? 0),
+    hostPayoutMinor: Number(row.host_payout_minor ?? 0),
+    currency: (row.listing_currency ?? "NGN") as CurrencyCode,
+    createdAt: row.created_at as string,
+  }));
+});
+
+/* ----------------------------------------------------------- platform -- */
+
+/**
+ * Matches the fixture's shape exactly, field for field.
+ *
+ * Deliberate: the console reads `summary.gmvMinor`, `summary.cancellationRate`
+ * and five more, so inventing a tidier shape here would mean rewriting every
+ * screen that consumes it. The figures stop being fictional; the layout does
+ * not move.
+ */
+export type PlatformSummary = {
+  gmvMinor: number;
+  revenueMinor: number;
+  hostLiabilityMinor: number;
+  refundedMinor: number;
+  bookingCount: number;
+  cancellationRate: number;
+  averageBookingMinor: number;
+  activeListings: number;
+  pendingReview: number;
+  userCount: number;
+};
+
+/**
+ * The console's headline figures.
+ *
+ * Counted with `head: true` where only a count is needed, so a dashboard does
+ * not drag every booking on the platform across the wire to count them.
+ */
+export const getPlatformSummary = cache(async (): Promise<PlatformSummary> => {
+  const supabase = await createClient();
+
+  const [revenue, listings, pending, users, allBookings, heldPayouts] = await Promise.all([
+    supabase
+      .from("bookings")
+      .select("total_minor, platform_revenue_minor, listing_currency")
+      .in("status", ["confirmed", "in_stay", "completed", "no_show"]),
+    supabase
+      .from("properties")
+      .select("id", { count: "exact", head: true })
+      .eq("status", "published"),
+    supabase
+      .from("properties")
+      .select("id", { count: "exact", head: true })
+      .eq("status", "pending_review"),
+    supabase.from("profiles").select("id", { count: "exact", head: true }),
+    // Every booking, for the cancellation rate and total refunded — those are
+    // ratios over the whole population, not over the live subset.
+    supabase.from("bookings").select("status, refund_minor"),
+    supabase.from("payouts").select("amount_minor, status"),
+  ]);
+
+  if (revenue.error) throw new Error(`getPlatformSummary: ${revenue.error.message}`);
+
+  const rows = revenue.data ?? [];
+
+  const everyBooking = allBookings.data ?? [];
+  const gmvMinor = rows.reduce((sum, row) => sum + Number(row.total_minor ?? 0), 0);
+
+  return {
+    gmvMinor,
+    revenueMinor: rows.reduce((sum, row) => sum + Number(row.platform_revenue_minor ?? 0), 0),
+    /**
+     * Money owed to hosts but not yet sent.
+     *
+     * Paid and reversed payouts are excluded: one has left, the other never
+     * will. What remains is the platform's actual liability.
+     */
+    hostLiabilityMinor: (heldPayouts.data ?? [])
+      .filter((payout) => payout.status !== "paid" && payout.status !== "reversed")
+      .reduce((sum, payout) => sum + Number(payout.amount_minor ?? 0), 0),
+    refundedMinor: everyBooking.reduce((sum, row) => sum + Number(row.refund_minor ?? 0), 0),
+    bookingCount: rows.length,
+    // Guarded: an empty platform divides by zero and renders NaN%.
+    cancellationRate: everyBooking.length
+      ? everyBooking.filter((row) => String(row.status).startsWith("cancelled")).length /
+        everyBooking.length
+      : 0,
+    averageBookingMinor: rows.length ? Math.round(gmvMinor / rows.length) : 0,
+    activeListings: listings.count ?? 0,
+    pendingReview: pending.count ?? 0,
+    userCount: users.count ?? 0,
+  };
+});
+
+/* -------------------------------------------------------------- audit -- */
+
+export const getAuditLog = cache(async (limit = 100) => {
+  const supabase = await createClient();
+
+  const { data, error } = await supabase
+    .from("audit_log")
+    .select("id, actor_id, actor_role, action, entity_type, entity_id, summary, created_at")
+    .order("created_at", { ascending: false })
+    .limit(limit);
+
+  if (error) throw new Error(`getAuditLog: ${error.message}`);
+
+  return (data ?? []).map((row) => ({
+    id: String(row.id),
+    // Null when the account has since been deleted — the entry survives, the
+    // identity does not. See 0038.
+    actorId: (row.actor_id ?? undefined) as string | undefined,
+    actorRole: (row.actor_role ?? undefined) as string | undefined,
+    action: (row.action ?? "") as string,
+    entity: (row.entity_type ?? "") as string,
+    entityId: (row.entity_id ?? undefined) as string | undefined,
+    summary: (row.summary ?? "") as string,
+    createdAt: row.created_at as string,
+  }));
+});
+
+/* ----------------------------------------------------------- disputes -- */
+
+export const getAllDisputes = cache(async (limit = 100) => {
+  const supabase = await createClient();
+
+  const { data, error } = await supabase
+    .from("disputes")
+    .select("*")
+    .order("created_at", { ascending: false })
+    .limit(limit);
+
+  if (error) throw new Error(`getAllDisputes: ${error.message}`);
+
+  // camelCase, like every other query here. Returning raw rows would make
+  // this the one module whose results read differently from the rest.
+  return (data ?? []).map((row) => ({
+    id: row.id as string,
+    bookingId: row.booking_id as string,
+    openedBy: (row.opened_by ?? undefined) as string | undefined,
+    against: row.against as string,
+    category: (row.category ?? "") as string,
+    status: (row.status ?? "open") as string,
+    summary: (row.summary ?? "") as string,
+    claimMinor: Number(row.claim_minor ?? 0),
+    currency: (row.currency ?? "NGN") as CurrencyCode,
+    assignedAdmin: (row.assigned_admin ?? undefined) as string | undefined,
+    openedAt: row.opened_at as string,
+  }));
+});
+
+/* ------------------------------------------------------------ payouts -- */
+
+export const getAllPayouts = cache(async (limit = 200) => {
+  const supabase = await createClient();
+
+  const { data, error } = await supabase
+    .from("payouts")
+    .select(
+      `id, reference, host_id, status, amount_minor, currency,
+       period_start, period_end, scheduled_for, paid_at, hold_reason,
+       payout_accounts ( bank_name, account_last4 )`,
+    )
+    .order("scheduled_for", { ascending: false })
+    .limit(limit);
+
+  if (error) throw new Error(`getAllPayouts: ${error.message}`);
+
+  return (data ?? []).map((row) => {
+    const account = row.payout_accounts as { bank_name: string | null; account_last4: string | null } | null;
+    return {
+      id: row.id as string,
+      reference: row.reference as string,
+      hostId: row.host_id as string,
+      status: row.status as string,
+      amountMinor: Number(row.amount_minor ?? 0),
+      currency: (row.currency ?? "NGN") as CurrencyCode,
+      periodStart: (row.period_start ?? "") as string,
+      periodEnd: (row.period_end ?? "") as string,
+      scheduledFor: (row.scheduled_for ?? "") as string,
+      paidAt: (row.paid_at ?? undefined) as string | undefined,
+      holdReason: (row.hold_reason ?? undefined) as string | undefined,
+      bankName: account?.bank_name ?? "Not set",
+      accountLast4: account?.account_last4 ?? "----",
+    };
+  });
+});

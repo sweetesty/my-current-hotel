@@ -1,0 +1,564 @@
+@import "tailwindcss";
+
+/*
+ * MapLibre's stylesheet is imported HERE rather than from the map component.
+ *
+ * next.config.ts routes every `*.css` file through the Tailwind Turbopack
+ * loader. Third-party CSS pulled in from a component goes through that loader
+ * too and comes out empty — which left MapLibre's canvas with no dimensions and
+ * produced a map that initialised fine but rendered nothing at all. Importing it
+ * from this entry point keeps it in the single Tailwind pipeline.
+ */
+@import "maplibre-gl/dist/maplibre-gl.css" layer(base);
+
+/* ============================================================================
+   My Current Hotel — design tokens
+   Light values live on :root. Dark mode redefines ONLY the semantic tokens,
+   so every component stays theme-agnostic and no component ships a dark: override.
+   ========================================================================== */
+
+:root {
+  /* --- brand ramp (deep green) --- */
+  --brand-50: #eef6f2;
+  --brand-100: #d6ebe1;
+  --brand-200: #add7c4;
+  --brand-300: #7cbda2;
+  --brand-400: #4fa183;
+  --brand-500: #2f816a;
+  --brand-600: #1f5e4b;
+  --brand-700: #1a4d3e;
+  --brand-800: #163e33;
+  --brand-900: #12322a;
+  --brand-950: #07140f;
+
+  /* --- accent ramp (warm amber) --- */
+  --accent-50: #fdf7ec;
+  --accent-100: #f9ebcf;
+  --accent-200: #f3d79f;
+  --accent-300: #f0b55f;
+  --accent-400: #e8a33d;
+  --accent-500: #d08a24;
+  --accent-600: #a96c18;
+  --accent-700: #7f5013;
+
+  /* --- neutral ramp (very slightly green-shifted, never pure grey) --- */
+  --neutral-0: #ffffff;
+  --neutral-25: #fbfcfb;
+  --neutral-50: #f7f8f7;
+  --neutral-100: #eef0ef;
+  --neutral-200: #e931e1; /* overridden below — placeholder guard */
+  --neutral-200: #e2e6e4;
+  --neutral-300: #ccd2cf;
+  --neutral-400: #a4ada9;
+  --neutral-500: #7c8783;
+  --neutral-600: #5d6865;
+  --neutral-700: #45504d;
+  --neutral-800: #2e3734;
+  --neutral-900: #1b2220;
+  --neutral-950: #0c0f0e;
+
+  /* --- semantic surfaces --- */
+  --bg: var(--neutral-0);
+  --bg-subtle: var(--neutral-50);
+  --bg-muted: var(--neutral-100);
+  --surface: var(--neutral-0);
+  --surface-raised: var(--neutral-0);
+  --surface-overlay: var(--neutral-0);
+  --surface-inverse: var(--neutral-900);
+
+  --border: var(--neutral-200);
+  --border-subtle: var(--neutral-100);
+  --border-strong: var(--neutral-300);
+
+  --fg: var(--neutral-900);
+  --fg-muted: var(--neutral-600);
+  --fg-subtle: var(--neutral-500);
+  --fg-inverse: var(--neutral-0);
+  --fg-on-image: #ffffff;
+
+  --brand: var(--brand-600);
+  --brand-hover: var(--brand-700);
+  --brand-active: var(--brand-800);
+  --brand-fg: #ffffff;
+  --brand-subtle: var(--brand-50);
+  --brand-subtle-fg: var(--brand-700);
+
+  --accent: var(--accent-400);
+  --accent-fg: var(--neutral-950);
+  --accent-subtle: var(--accent-50);
+  --accent-subtle-fg: var(--accent-700);
+
+  /* --- semantic status --- */
+  --success: #2e7d52;
+  --success-bg: #eaf5ef;
+  --success-fg: #1d5436;
+  --warning: #b8720e;
+  --warning-bg: #fdf3e3;
+  --warning-fg: #7f4e08;
+  --danger: #b3261e;
+  --danger-bg: #fdeeed;
+  --danger-fg: #8a1c16;
+  --info: #2b5c8a;
+  --info-bg: #eaf2f9;
+  --info-fg: #1e4164;
+
+  --focus-ring: var(--brand-500);
+
+  /* --- radii --- */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-2xl: 28px;
+
+  /* --- elevation: warm-tinted, low contrast --- */
+  --shadow-1: 0 1px 2px rgb(16 24 20 / 0.04), 0 1px 3px rgb(16 24 20 / 0.06);
+  --shadow-2: 0 2px 4px rgb(16 24 20 / 0.04), 0 4px 12px rgb(16 24 20 / 0.08);
+  --shadow-3: 0 4px 8px rgb(16 24 20 / 0.05), 0 12px 28px rgb(16 24 20 / 0.1);
+  --shadow-4: 0 8px 16px rgb(16 24 20 / 0.06), 0 24px 56px rgb(16 24 20 / 0.14);
+
+  /* --- motion --- */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.dark {
+  --bg: #0c100e;
+  --bg-subtle: #121815;
+  --bg-muted: #182019;
+  --surface: #141a17;
+  --surface-raised: #1b231f;
+  --surface-overlay: #1f2824;
+  --surface-inverse: var(--neutral-50);
+
+  --border: #2a332e;
+  --border-subtle: #1f2823;
+  --border-strong: #3a453f;
+
+  --fg: #e8ece9;
+  --fg-muted: #a0aba5;
+  --fg-subtle: #7d8882;
+  --fg-inverse: var(--neutral-950);
+  --fg-on-image: #ffffff;
+
+  --brand: var(--brand-400);
+  --brand-hover: var(--brand-300);
+  --brand-active: var(--brand-200);
+  --brand-fg: #07140f;
+  --brand-subtle: #16302a;
+  --brand-subtle-fg: var(--brand-300);
+
+  --accent: var(--accent-300);
+  --accent-fg: #1a1205;
+  --accent-subtle: #2e2311;
+  --accent-subtle-fg: var(--accent-200);
+
+  --success: #4fb37d;
+  --success-bg: #11291c;
+  --success-fg: #8fd4ad;
+  --warning: #dd9a3a;
+  --warning-bg: #2d2010;
+  --warning-fg: #f0c383;
+  --danger: #e2635a;
+  --danger-bg: #2e1513;
+  --danger-fg: #f3a39c;
+  --info: #5b94c8;
+  --info-bg: #11212e;
+  --info-fg: #9ec5e6;
+
+  --focus-ring: var(--brand-300);
+
+  /* Shadows read as mud on dark surfaces; raised tone + hairline does the work. */
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-2: 0 2px 8px rgb(0 0 0 / 0.36);
+  --shadow-3: 0 8px 24px rgb(0 0 0 / 0.44);
+  --shadow-4: 0 16px 48px rgb(0 0 0 / 0.56);
+}
+/* ---------------------------------------------------------------------------
+ * System preference, for visitors who have never used the theme toggle.
+ *
+ * The root layout can only set a class when an explicit choice exists in the
+ * mch-theme cookie. "System" depends on the device, which the server cannot
+ * see — so it is resolved here, in pure CSS, which costs nothing and cannot
+ * flash.
+ *
+ * html:not(.light):not(.dark) means "no explicit choice has been made". An
+ * explicit choice always wins over the OS.
+ *
+ * GENERATED FROM .dark — the declarations below are a copy of that block.
+ * Change the tokens there and re-run scripts/sync-dark-tokens.mjs.
+ * ------------------------------------------------------------------------- */
+@media (prefers-color-scheme: dark) {
+  html:not(.light):not(.dark) {
+  --bg: #0c100e;
+  --bg-subtle: #121815;
+  --bg-muted: #182019;
+  --surface: #141a17;
+  --surface-raised: #1b231f;
+  --surface-overlay: #1f2824;
+  --surface-inverse: var(--neutral-50);
+
+  --border: #2a332e;
+  --border-subtle: #1f2823;
+  --border-strong: #3a453f;
+
+  --fg: #e8ece9;
+  --fg-muted: #a0aba5;
+  --fg-subtle: #7d8882;
+  --fg-inverse: var(--neutral-950);
+  --fg-on-image: #ffffff;
+
+  --brand: var(--brand-400);
+  --brand-hover: var(--brand-300);
+  --brand-active: var(--brand-200);
+  --brand-fg: #07140f;
+  --brand-subtle: #16302a;
+  --brand-subtle-fg: var(--brand-300);
+
+  --accent: var(--accent-300);
+  --accent-fg: #1a1205;
+  --accent-subtle: #2e2311;
+  --accent-subtle-fg: var(--accent-200);
+
+  --success: #4fb37d;
+  --success-bg: #11291c;
+  --success-fg: #8fd4ad;
+  --warning: #dd9a3a;
+  --warning-bg: #2d2010;
+  --warning-fg: #f0c383;
+  --danger: #e2635a;
+  --danger-bg: #2e1513;
+  --danger-fg: #f3a39c;
+  --info: #5b94c8;
+  --info-bg: #11212e;
+  --info-fg: #9ec5e6;
+
+  --focus-ring: var(--brand-300);
+
+  /* Shadows read as mud on dark surfaces; raised tone + hairline does the work. */
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-2: 0 2px 8px rgb(0 0 0 / 0.36);
+  --shadow-3: 0 8px 24px rgb(0 0 0 / 0.44);
+  --shadow-4: 0 16px 48px rgb(0 0 0 / 0.56);
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv05" 1, "ss03" 1;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  /* One focus treatment, applied everywhere, never removed. */
+  :focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  ::selection {
+    background: var(--brand-200);
+    color: var(--brand-950);
+  }
+
+  /* Prices, calendars, tables and ledgers must not jitter as digits change. */
+  .tnum {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* ============================================================================
+   Fluid type scale
+   ========================================================================== */
+
+@layer utilities {
+  .text-display-1 { font-size: clamp(2.75rem, 1.6rem + 4.2vw, 4.25rem); line-height: 1.04; font-weight: 600; letter-spacing: -0.035em; }
+  .text-display-2 { font-size: clamp(2.125rem, 1.5rem + 2.4vw, 3rem);   line-height: 1.1;  font-weight: 600; letter-spacing: -0.03em; }
+  .text-h1        { font-size: clamp(1.75rem, 1.4rem + 1.3vw, 2.25rem); line-height: 1.16; font-weight: 600; letter-spacing: -0.025em; }
+  .text-h2        { font-size: clamp(1.375rem, 1.25rem + 0.5vw, 1.625rem); line-height: 1.25; font-weight: 600; letter-spacing: -0.02em; }
+  .text-h3        { font-size: clamp(1.125rem, 1.08rem + 0.2vw, 1.25rem); line-height: 1.32; font-weight: 600; letter-spacing: -0.015em; }
+  .text-body-lg   { font-size: 1.0625rem; line-height: 1.62; }
+  .text-body      { font-size: 0.9375rem; line-height: 1.6; }
+  .text-body-sm   { font-size: 0.84375rem; line-height: 1.5; }
+  .text-caption   { font-size: 0.75rem; line-height: 1.4; font-weight: 500; }
+  .text-overline  { font-size: 0.6875rem; line-height: 1.3; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+
+  .prose-measure { max-width: 65ch; }
+
+  /* Guarantees contrast for text laid over arbitrary photography. */
+  .img-scrim {
+    background: linear-gradient(
+      to top,
+      rgb(8 12 10 / 0.72) 0%,
+      rgb(8 12 10 / 0.42) 32%,
+      rgb(8 12 10 / 0.08) 64%,
+      transparent 100%
+    );
+  }
+
+  .scrollbar-none { scrollbar-width: none; -ms-overflow-style: none; }
+  .scrollbar-none::-webkit-scrollbar { display: none; }
+
+  /* ========================================================================
+     Interaction utilities
+
+     One vocabulary of hover behaviours, used everywhere, so the whole site
+     responds the same way. Every one is cheap to composite (transform,
+     opacity, shadow) — no layout-triggering properties, so nothing here can
+     cause jank on a mid-range phone.
+
+     All are gated on `hover: hover`. Without that, a touch device fires the
+     hover state on tap and then STICKS in it until you tap elsewhere, which
+     looks like a bug.
+     ====================================================================== */
+
+  @media (hover: hover) {
+    /* Cards and tiles: rise slightly and gain shadow. */
+    .hover-lift {
+      transition:
+        transform 220ms var(--ease-out),
+        box-shadow 220ms var(--ease-out),
+        border-color 220ms var(--ease-out);
+    }
+    .hover-lift:hover {
+      transform: translateY(-3px);
+      box-shadow: var(--shadow-3);
+    }
+
+    /* Press feedback — pairs with hover-lift so a click feels connected. */
+    .hover-lift:active {
+      transform: translateY(-1px);
+      transition-duration: 80ms;
+    }
+
+    /* Images inside a hovered parent push in slowly. */
+    .group:hover .hover-zoom {
+      transform: scale(1.05);
+    }
+
+    /* A trailing arrow slides forward. */
+    .group:hover .hover-nudge {
+      transform: translateX(3px);
+    }
+
+    /* A leading icon lifts, for "go up / open" affordances. */
+    .group:hover .hover-rise-icon {
+      transform: translate(2px, -2px);
+    }
+
+    /* Links: underline grows from the left rather than appearing at once. */
+    .link-underline {
+      background-image: linear-gradient(currentColor, currentColor);
+      background-size: 0% 1px;
+      background-position: 0 100%;
+      background-repeat: no-repeat;
+      transition: background-size 260ms var(--ease-out), color 160ms var(--ease-out);
+    }
+    .link-underline:hover,
+    .link-underline:focus-visible {
+      background-size: 100% 1px;
+    }
+  }
+
+  .hover-zoom {
+    transition: transform 520ms var(--ease-out);
+    will-change: transform;
+  }
+
+  .hover-nudge,
+  .hover-rise-icon {
+    transition: transform 200ms var(--ease-out);
+  }
+
+  /*
+   * Reveal-on-scroll.
+   *
+   * Pure CSS via scroll-driven animations where supported. No observer, no
+   * JS, and it degrades to "already visible" in browsers without it — which
+   * is the correct failure mode: content must never depend on an animation
+   * to be readable.
+   */
+  @supports (animation-timeline: view()) {
+    @media (prefers-reduced-motion: no-preference) {
+      .reveal {
+        animation: rise 700ms var(--ease-out) both;
+        animation-timeline: view();
+        animation-range: entry 0% entry 55%;
+      }
+    }
+  }
+}
+
+/* ============================================================================
+   Motion — every animation below collapses under reduced-motion
+   ========================================================================== */
+
+@layer utilities {
+  @keyframes shimmer { 100% { transform: translateX(100%); } }
+  @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes fade-up { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  @keyframes scale-in { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: none; } }
+  @keyframes slide-up { from { transform: translateY(100%); } to { transform: none; } }
+
+  .animate-fade-in  { animation: fade-in 200ms var(--ease-out) both; }
+  .animate-fade-up  { animation: fade-up 260ms var(--ease-out) both; }
+  .animate-scale-in { animation: scale-in 160ms var(--ease-out) both; }
+  .animate-slide-up { animation: slide-up 240ms var(--ease-spring) both; }
+
+  /* ----------------------------------------------------------- hero motion
+     A slow, continuous push-in on the background. 14 seconds and only 6% of
+     scale: the eye should register depth without ever catching the movement.
+     Faster or larger reads as a slideshow and fights the text on top of it. */
+  @keyframes ken-burns {
+    from { transform: scale(1) translate3d(0, 0, 0); }
+    to   { transform: scale(1.06) translate3d(0, -1%, 0); }
+  }
+
+  @keyframes slide-in-right {
+    from { opacity: 0; transform: translate3d(32px, 0, 0); }
+    to   { opacity: 1; transform: none; }
+  }
+
+  @keyframes rise {
+    from { opacity: 0; transform: translate3d(0, 14px, 0); }
+    to   { opacity: 1; transform: none; }
+  }
+
+  .animate-ken-burns {
+    animation: ken-burns 14s var(--ease-out) both;
+  }
+
+  .animate-slide-in-right {
+    animation: slide-in-right 620ms var(--ease-spring) both;
+  }
+
+  .animate-rise {
+    animation: rise 560ms var(--ease-spring) both;
+  }
+
+  /*
+   * Stagger helper.
+   *
+   * `--stagger` is set inline per child, so a list of any length cascades
+   * without a utility class per index. Done in CSS rather than JS so the
+   * sequence starts at first paint instead of after hydration.
+   */
+  .stagger > * {
+    animation: rise 520ms var(--ease-spring) both;
+    animation-delay: calc(var(--stagger-base, 0ms) + var(--i, 0) * var(--stagger-step, 70ms));
+  }
+
+  .skeleton {
+    position: relative;
+    overflow: hidden;
+    background-color: var(--bg-muted);
+  }
+  .skeleton::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.28), transparent);
+    animation: shimmer 1.4s infinite;
+  }
+  .dark .skeleton::after {
+    background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.06), transparent);
+  }
+}
+
+/* ============================================================================
+   Map pins, shared by both providers
+
+   A teardrop pin rather than a price pill. Price labels are wide: at any
+   useful zoom a dozen of them overlap each other and cover the streets the
+   guest is using to judge the location. The price is already on the result
+   card next to the map.
+
+   The SVG inside uses fill="currentColor", so the states below only need to
+   change `color`.
+   ========================================================================== */
+
+.mch-pin-marker {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  line-height: 0;
+  cursor: pointer;
+  /* Deeper than the --brand token on purpose: the lighter brand green sits in
+     the same tonal range as the basemap's park fills. Kept in step with
+     PIN_COLOR in google-map-pane.tsx so both providers match. */
+  color: #1d5c42;
+  /* Anchor the point of the teardrop on the coordinate, not its centre. */
+  transform: translateY(-50%);
+  transform-origin: bottom center;
+  filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.35));
+  transition:
+    transform 150ms var(--ease-out),
+    color 150ms var(--ease-out),
+    filter 150ms var(--ease-out);
+}
+
+@media (hover: hover) {
+  .mch-pin-marker:hover {
+    transform: translateY(-50%) scale(1.15);
+    filter: drop-shadow(0 4px 6px rgb(0 0 0 / 0.4));
+  }
+}
+
+.mch-pin-marker.is-active {
+  color: #12211b;
+  transform: translateY(-50%) scale(1.25);
+  filter: drop-shadow(0 5px 8px rgb(0 0 0 / 0.45));
+}
+
+.mch-pin-marker:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+/* The default MapLibre attribution is light-only; tint it to the theme. */
+.maplibregl-ctrl-attrib {
+  background: color-mix(in srgb, var(--surface) 85%, transparent) !important;
+  color: var(--fg-muted) !important;
+  font-size: 10px !important;
+}
+.maplibregl-ctrl-attrib a {
+  color: var(--fg-muted) !important;
+}
+.maplibregl-ctrl-attrib-button {
+  filter: var(--maplibre-icon-filter, none);
+}
+.dark .maplibregl-ctrl-attrib-button {
+  filter: invert(1) opacity(0.7);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .skeleton::after { display: none; }
+}

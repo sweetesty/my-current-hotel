@@ -1,0 +1,212 @@
+"use client";
+
+import * as React from "react";
+import { MessageSquare, Search } from "lucide-react";
+
+import { ThreadView } from "./thread-view";
+import { EmptyState } from "@/components/ui/feedback";
+import { Input } from "@/components/ui/form";
+import { SafeImage } from "@/components/ui/safe-image";
+import { propertiesById } from "@/lib/data/properties";
+import type { Thread } from "@/lib/data/types";
+import { usersById } from "@/lib/data/users";
+import { formatRelativeTime } from "@/lib/format";
+import { cn, initials } from "@/lib/utils";
+
+const FILTERS = [
+  { key: "all", label: "All" },
+  { key: "unread", label: "Unread" },
+  { key: "booking", label: "Bookings" },
+  { key: "inquiry", label: "Enquiries" },
+] as const;
+
+/**
+ * Split-pane inbox: list and thread side by side at lg, a single pane that
+ * swaps on mobile. Shared by the guest inbox and the host inbox; only the
+ * `basePath` and current user differ.
+ */
+export function Inbox({
+  threads,
+  currentUserId,
+  basePath = "/messages",
+  initialThreadId,
+}: {
+  threads: Thread[];
+  currentUserId: string;
+  basePath?: string;
+  initialThreadId?: string;
+}) {
+  const [selectedId, setSelectedId] = React.useState<string | null>(
+    initialThreadId ?? threads[0]?.id ?? null,
+  );
+  const [query, setQuery] = React.useState("");
+  const [filter, setFilter] = React.useState<(typeof FILTERS)[number]["key"]>("all");
+
+  const visible = threads.filter((t) => {
+    if (filter === "unread" && !t.unreadFor.includes(currentUserId)) return false;
+    if (filter === "booking" && t.context !== "booking") return false;
+    if (filter === "inquiry" && t.context !== "inquiry") return false;
+
+    if (!query.trim()) return true;
+    const q = query.toLowerCase();
+    const other = usersById[t.participantIds.find((id) => id !== currentUserId) ?? ""];
+    return (
+      t.subject.toLowerCase().includes(q) ||
+      (other?.displayName ?? "").toLowerCase().includes(q) ||
+      t.messages.some((m) => m.body.toLowerCase().includes(q))
+    );
+  });
+
+  const selected = threads.find((t) => t.id === selectedId) ?? null;
+
+  return (
+    <div className="grid h-[calc(100dvh-13rem)] min-h-[520px] overflow-hidden rounded-xl border border-border bg-surface lg:grid-cols-[340px_1fr]">
+      {/* ------------------------------------------------------- list pane */}
+      <div
+        className={cn(
+          "flex min-h-0 flex-col border-border-subtle lg:border-r",
+          selected && "hidden lg:flex",
+        )}
+      >
+        <div className="space-y-3 border-b border-border-subtle p-3">
+          <Input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search messages"
+            leadingIcon={<Search aria-hidden />}
+            aria-label="Search messages"
+          />
+          <div className="flex gap-1.5" role="tablist" aria-label="Filter conversations">
+            {FILTERS.map((f) => (
+              <button
+                key={f.key}
+                role="tab"
+                aria-selected={filter === f.key}
+                onClick={() => setFilter(f.key)}
+                className={cn(
+                  "rounded-full px-3 py-1 text-body-sm font-medium transition-colors",
+                  filter === f.key
+                    ? "bg-brand text-brand-fg"
+                    : "bg-bg-muted text-fg-muted hover:text-fg",
+                )}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <ul className="min-h-0 flex-1 divide-y divide-border-subtle overflow-y-auto">
+          {visible.map((t) => {
+            const other = usersById[t.participantIds.find((id) => id !== currentUserId) ?? ""];
+            const property = t.propertyId ? propertiesById[t.propertyId] : undefined;
+            const last = t.messages[t.messages.length - 1]!;
+            const unread = t.unreadFor.includes(currentUserId);
+            const isSelected = t.id === selectedId;
+
+            return (
+              <li key={t.id}>
+                <button
+                  onClick={() => setSelectedId(t.id)}
+                  aria-current={isSelected ? "true" : undefined}
+                  className={cn(
+                    "flex w-full gap-3 p-3 text-left transition-colors",
+                    isSelected ? "bg-brand-subtle" : "hover:bg-bg-subtle",
+                  )}
+                >
+                  <span className="relative flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-subtle text-body-sm font-semibold text-brand-subtle-fg">
+                    {other?.avatarUrl ? (
+                      <SafeImage
+                        src={other.avatarUrl}
+                        alt=""
+                        fill
+                        sizes="40px"
+                        className="object-cover"
+                        wrapperClassName="absolute inset-0"
+                      />
+                    ) : (
+                      initials(other?.displayName ?? "?")
+                    )}
+                    {unread && (
+                      <span className="absolute -right-0.5 -top-0.5 size-3 rounded-full border-2 border-surface bg-brand" />
+                    )}
+                  </span>
+
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-baseline justify-between gap-2">
+                      <span
+                        className={cn(
+                          "truncate text-body",
+                          unread ? "font-semibold text-fg" : "text-fg",
+                        )}
+                      >
+                        {other?.displayName}
+                      </span>
+                      <span className="shrink-0 text-caption text-fg-subtle">
+                        {formatRelativeTime(t.lastMessageAt)}
+                      </span>
+                    </span>
+                    {property && (
+                      <span className="block truncate text-caption text-fg-subtle">
+                        {property.title}
+                      </span>
+                    )}
+                    <span
+                      className={cn(
+                        "mt-0.5 line-clamp-2 block text-body-sm",
+                        unread ? "font-medium text-fg" : "text-fg-muted",
+                      )}
+                    >
+                      {last.isSystem ? last.body : `${last.senderId === currentUserId ? "You: " : ""}${last.body}`}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+
+        {visible.length === 0 && (
+          <div className="p-6">
+            <EmptyState
+              icon={MessageSquare}
+              size="sm"
+              title="Nothing here"
+              description={
+                query
+                  ? `No conversations match “${query}”.`
+                  : "No conversations in this filter yet."
+              }
+            />
+          </div>
+        )}
+      </div>
+
+      {/* ----------------------------------------------------- thread pane */}
+      <div className={cn("min-h-0", !selected && "hidden lg:block")}>
+        {selected ? (
+          <>
+            <button
+              onClick={() => setSelectedId(null)}
+              className="w-full border-b border-border-subtle px-4 py-2.5 text-left text-body-sm font-medium text-brand lg:hidden"
+            >
+              ← All conversations
+            </button>
+            <ThreadView thread={selected} currentUserId={currentUserId} basePath={basePath} />
+          </>
+        ) : (
+          <div className="flex h-full items-center justify-center p-8">
+            <EmptyState
+              icon={MessageSquare}
+              size="sm"
+              title="Select a conversation"
+              description="Pick a thread on the left to read it and reply."
+              className="border-0 bg-transparent"
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

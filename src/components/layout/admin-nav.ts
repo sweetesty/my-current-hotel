@@ -1,0 +1,69 @@
+import type { NavGroup } from "./dashboard-shell";
+import { bookings } from "@/lib/data/bookings";
+import { disputes, payouts } from "@/lib/data/finance";
+import { properties } from "@/lib/data/properties";
+import { users } from "@/lib/data/users";
+
+/** Icons are lucide-react NAMES — see the note on NavItem in dashboard-shell. */
+export function adminNav(): NavGroup[] {
+  const pendingListings = properties.filter((p) => p.status === "pending_review").length;
+  const pendingVerifications = users.filter((u) => u.identityStatus === "pending").length;
+  const openDisputes = disputes.filter(
+    (d) => !["closed", "resolved_guest", "resolved_host"].includes(d.status),
+  ).length;
+  const heldPayouts = payouts.filter((p) => p.status === "on_hold").length;
+
+  return [
+    {
+      items: [
+        { href: "/admin", label: "Operations", icon: "LayoutDashboard", exact: true },
+        { href: "/admin/analytics", label: "Analytics", icon: "BarChart3" },
+      ],
+    },
+    {
+      heading: "Moderation",
+      items: [
+        {
+          href: "/admin/moderation/listings",
+          label: "Listing approvals",
+          icon: "FileSearch",
+          badge: pendingListings,
+        },
+        {
+          href: "/admin/users/verification",
+          label: "Host verification",
+          icon: "BadgeCheck",
+          badge: pendingVerifications,
+        },
+        { href: "/admin/users", label: "Users", icon: "Users", exact: true },
+        { href: "/admin/properties", label: "All properties", icon: "Home" },
+      ],
+    },
+    {
+      heading: "Operations",
+      items: [
+        {
+          href: "/admin/bookings",
+          label: "Bookings",
+          icon: "CalendarCheck",
+          badge: bookings.filter((b) => b.status === "pending_host").length,
+        },
+        { href: "/admin/finance", label: "Payments", icon: "Banknote", exact: true, badge: heldPayouts },
+        {
+          href: "/admin/finance/disputes",
+          label: "Disputes",
+          icon: "AlertTriangle",
+          badge: openDisputes,
+        },
+      ],
+    },
+    {
+      heading: "Platform",
+      items: [
+        { href: "/admin/config", label: "Configuration", icon: "Settings" },
+        { href: "/admin/config/countries", label: "Markets", icon: "Globe" },
+        { href: "/admin/audit", label: "Audit log", icon: "ScrollText" },
+      ],
+    },
+  ];
+}

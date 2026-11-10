@@ -1,0 +1,167 @@
+#!/usr/bin/env node
+/**
+ * enable-google-auth.mjs — switch Google sign-in on, and prove it is on
+ *
+ *   node scripts/enable-google-auth.mjs
+ *
+ * Reads GOOGLE_OAUTH_CLIENT_ID / GOOGLE_OAUTH_CLIENT_SECRET from .env.local
+ * and pushes them into the Supabase project config, so the setting lives in
+ * the repo rather than only in somebody's browser tab.
+ *
+ * Then it VERIFIES, because enabling a provider is not the same as it working:
+ * the authorize endpoint must actually hand back a Google URL carrying our
+ * client id, and Supabase must accept our callback as a redirect target.
+ */
+
+import { readFileSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const env = {};
+for (const line of readFileSync(join(root, ".env.local"), "utf8").split("\n")) {
+  const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*"?([^"\n]*)"?\s*$/);
+  if (m) env[m[1]] = m[2];
+}
+
+const SUPA = env.NEXT_PUBLIC_SUPABASE_URL;
+const REF = SUPA.replace(/^https:\/\//, "").split(".")[0];
+const TOKEN = env.SUPABASE_ACCESS_TOKEN;
+const ID = env.GOOGLE_OAUTH_CLIENT_ID;
+const SECRET = env.GOOGLE_OAUTH_CLIENT_SECRET;
+
+let failures = 0;
+const check = (label, pass, detail = "") => {
+  if (!pass) failures++;
+  console.log(`  ${pass ? "\x1b[32mPASS\x1b[0m" : "\x1b[31mFAIL\x1b[0m"}  ${label}${detail ? ` — ${detail}` : ""}`);
+};
+
+console.log("\nGoogle sign-in\n");
+
+if (!ID || !SECRET) {
+  console.log(
+    "  \x1b[33mNothing to do yet.\x1b[0m GOOGLE_OAUTH_CLIENT_ID and\n" +
+      "  GOOGLE_OAUTH_CLIENT_SECRET are empty in .env.local.\n\n" +
+      "  Get them from Google Cloud Console → Credentials → OAuth client ID\n" +
+      "  (Web application), with this as the authorised redirect URI:\n\n" +
+      `    ${SUPA}/auth/v1/callback\n`,
+  );
+  process.exit(0);
+}
+
+// A Google web client id always ends in .apps.googleusercontent.com. Catching
+// a pasted secret-in-the-id-field here beats a confusing OAuth error later.
+check(
+  "the client id looks like a Google web client",
+  ID.endsWith(".apps.googleusercontent.com"),
+  ID.slice(0, 18) + "…",
+);
+check("a client secret is present", SECRET.length > 10, `${SECRET.length} chars`);
+
+/* ------------------------------------------------------------- enable --- */
+
+const patch = await fetch(`https://api.supabase.com/v1/projects/${REF}/config/auth`, {
+  method: "PATCH",
+  headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
+  body: JSON.stringify({
+    external_google_enabled: true,
+    external_google_client_id: ID,
+    external_google_secret: SECRET,
+  }),
+});
+
+check(
+  "Supabase accepts the credentials",
+  patch.ok,
+  patch.ok ? "" : JSON.stringify(await patch.json()).slice(0, 200),
+);
+
+const config = await (
+  await fetch(`https://api.supabase.com/v1/projects/${REF}/config/auth`, {
+    headers: { Authorization: `Bearer ${TOKEN}` },
+  })
+).json();
+
+check("the provider is enabled", config.external_google_enabled === true);
+check(
+  "the stored client id matches what we sent",
+  config.external_google_client_id === ID,
+  String(config.external_google_client_id ?? "").slice(0, 18) + "…",
+);
+
+/* ------------------------------------------------------------- verify --- */
+
+/**
+ * The real test: ask Supabase to start the flow and see where it sends us.
+ *
+ * `redirect: manual` because following it would hit Google's own login page,
+ * which tells us nothing. The Location header is the interesting part.
+ */
+const callback = `${env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000"}/auth/callback`;
+const authorize = await fetch(
+  `${SUPA}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(callback)}`,
+  { redirect: "manual", headers: { apikey: env.NEXT_PUBLIC_SUPABASE_ANON_KEY } },
+);
+
+const location = authorize.headers.get("location") ?? "";
+
+check(
+  "starting the flow redirects to Google",
+  /accounts\.google\.com/.test(location),
+  location ? new URL(location).host : `HTTP ${authorize.status}`,
+);
+
+if (location && /accounts\.google\.com/.test(location)) {
+  const params = new URL(location).searchParams;
+
+  check(
+    "it carries our client id, not a placeholder",
+    params.get("client_id") === ID,
+    String(params.get("client_id") ?? "").slice(0, 18) + "…",
+  );
+  // Google must send the user back to SUPABASE, which then forwards to our
+  // callback. Pointing Google straight at our domain is the classic
+  // redirect_uri_mismatch.
+  check(
+    "Google is told to return to Supabase, not to us",
+    params.get("redirect_uri") === `${SUPA}/auth/v1/callback`,
+    String(params.get("redirect_uri") ?? ""),
+  );
+  check("it asks for the email scope", /email/.test(params.get("scope") ?? ""), params.get("scope") ?? "");
+  /**
+   * PKCE is NOT asserted here, and that is deliberate.
+   *
+   * The code challenge is generated by the browser SDK, which stores the
+   * verifier before redirecting. This script calls /authorize directly, so
+   * there is no verifier and therefore no challenge — its absence says
+   * nothing about the real flow.
+   *
+   * @supabase/ssr sets `flowType: "pkce"` for createBrowserClient, which is
+   * what the sign-in form uses, and the exchange happens server-side in
+   * /auth/callback. Asserting "none" here as a pass would be worse than not
+   * checking: it would record a guarantee this script cannot make.
+   */
+  console.log(
+    `  \x1b[36mNOTE\x1b[0m  PKCE is set by the browser SDK (flowType: pkce) and cannot be\n` +
+      `        observed from a direct /authorize call. Not asserted here.`,
+  );
+}
+
+/**
+ * Our own callback must be an allowed redirect target, or the final hop fails
+ * with "requested path is invalid" after the user has already signed in —
+ * which looks like a broken product rather than a settings problem.
+ */
+const allowList = String(config.uri_allow_list ?? "").split(",").map((s) => s.trim());
+check(
+  "our callback is in the redirect allow list",
+  allowList.some((entry) => entry === callback || (entry.endsWith("/**") && callback.startsWith(entry.slice(0, -3)))),
+  allowList.join(" ") || "(empty)",
+);
+
+console.log(
+  failures
+    ? `\n\x1b[31m${failures} check(s) failed — Google sign-in is not ready.\x1b[0m\n`
+    : `\n\x1b[32mGoogle sign-in is live. Try the button on /sign-in.\x1b[0m\n`,
+);
+process.exit(failures ? 1 : 0);

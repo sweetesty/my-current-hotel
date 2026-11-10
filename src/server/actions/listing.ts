@@ -1,0 +1,248 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+
+import { getSession } from "@/lib/auth/session";
+import { savePayoutAccountAction } from "@/server/actions/payout-account";
+import { rateLimit } from "@/lib/rate-limit";
+import { createClient } from "@/lib/supabase/server";
+import { DraftSchema, type Draft } from "@/lib/onboarding";
+
+/**
+ * Submitting a host onboarding draft.
+ *
+ * The wizard collected eleven steps and then called a setTimeout — so the
+ * platform had no way to acquire supply at all. This is the write.
+ *
+ * Two server calls, in order:
+ *   become_host()                 grants the host role if they are a guest
+ *   create_listing_from_draft()   creates the whole listing in ONE transaction
+ *
+ * The order matters: create_listing_from_draft refuses a caller without the
+ * host role, so the grant has to land first.
+ */
+
+export type SubmitListingResult =
+  // `warning` covers a partial success: the listing was created but something
+  // non-essential alongside it was not. Distinct from an error, because the
+  // host must not be told to retry something that already worked.
+  | { ok: true; slug: string; propertyId: string; warning?: string }
+  | { ok: false; error: string };
+
+export async function submitListingAction(draft: Draft): Promise<SubmitListingResult> {
+  const session = await getSession();
+  if (!session) return { ok: false, error: "Sign in to submit your listing." };
+
+  /**
+   * Re-validated on the SERVER.
+   *
+   * The wizard validates each step as it goes, but that is a courtesy to the
+   * host — a draft arriving here could have been assembled by anything. The
+   * same schema runs again because client validation is a user-experience
+   * feature, never a control.
+   */
+  const parsed = DraftSchema.safeParse(draft);
+  if (!parsed.success) {
+    return { ok: false, error: "Some details are missing. Go back and complete every step." };
+  }
+
+  const limit = await rateLimit("upload:sign", session.userId);
+  if (!limit.success) {
+    return { ok: false, error: "Too many submissions. Wait a moment and try again." };
+  }
+
+  const supabase = await createClient();
+
+  /**
+   * Guest → host, if needed.
+   *
+   * become_host() takes no arguments by design: there is no role parameter to
+   * tamper with, and it can only ever grant `host` to the caller. Admin roles
+   * remain grant-only by an existing admin.
+   */
+  if (!session.isHost) {
+    const { error: roleError } = await supabase.rpc("become_host");
+    if (roleError) {
+      console.error("submitListingAction / become_host:", roleError.message);
+      return { ok: false, error: "We could not enable hosting on your account." };
+    }
+  }
+
+  /**
+   * The payout account, BEFORE the listing.
+   *
+   * create_listing_from_draft ignores the draft's payout block entirely — it
+   * writes the property, translation, units, instances and amenities, and
+   * nothing else. So a host completed twelve steps including their bank
+   * details and those details went nowhere: `payout_accounts` had zero rows,
+   * and no host on the platform could ever have been paid.
+   *
+   * Done first, and deliberately not fatal. A listing with no payout account
+   * is recoverable — settlement holds the money and the host adds the account
+   * from their settings. Refusing the whole listing because a bank code was
+   * mistyped would discard eleven other steps of work.
+   *
+   * It must come after become_host above: savePayoutAccountAction requires
+   * the host role.
+   */
+  /**
+   * The identity submission.
+   *
+   * The wizard's three document tiles were toggles — clicking one set
+   * `frontUploaded: true` without choosing a file — so the step completed
+   * against documents nobody had ever seen. They are real uploads now, and
+   * this is what puts them in front of a reviewer.
+   *
+   * Skipped when the host is already verified: `alreadyVerified` means the
+   * documents were reviewed once and were not uploaded again, so there is
+   * nothing new to submit.
+   *
+   * Like the payout account, deliberately not fatal. Identity review happens
+   * before the listing is approved, not before it is created, so a failure
+   * here must not discard the listing.
+   */
+  let identityWarning: string | undefined;
+
+  const verification = parsed.data.verification;
+
+  if (verification?.frontPath && !verification.alreadyVerified) {
+    const folder = verification.frontPath.split("/").slice(0, -1).join("/");
+
+    const { error: idError } = await supabase.rpc("submit_identity_verification", {
+      p_document_country: verification.documentCountry ?? "NG",
+      p_folder: folder,
+    });
+
+    if (idError) {
+      console.error("submitListingAction / identity:", idError.message);
+      identityWarning =
+        "Your identity documents did not reach our reviewers. Upload them again from Settings — your listing cannot be approved without them.";
+    }
+  }
+
+  let payoutWarning: string | undefined;
+
+  if (parsed.data.payout?.accountNumber && parsed.data.payout.bankCode) {
+    // Three fields only. The action resolves the real holder's name from the
+    // bank and matches it against the verified identity — method and currency
+    // are the wizard's concern, not the account's.
+    const payout = await savePayoutAccountAction({
+      bankCode: parsed.data.payout.bankCode,
+      accountNumber: parsed.data.payout.accountNumber,
+      accountName: parsed.data.payout.accountName ?? "",
+    });
+
+    if (!payout.ok) {
+      console.error("submitListingAction / payout:", payout.error);
+      payoutWarning = `Your listing was submitted, but we could not verify your payout account: ${payout.error} Add it again from Settings before your first guest checks in.`;
+    }
+  }
+
+  const { data, error } = await supabase
+    .rpc("create_listing_from_draft", { p_draft: parsed.data })
+    .single();
+
+  if (error || !data) {
+    console.error("submitListingAction:", error?.message);
+    return { ok: false, error: translate(error?.message) };
+  }
+
+  const property = data as { id: string; slug: string };
+
+  /**
+   * Attach the photos uploaded during the wizard.
+   *
+   * They could not be attached earlier: the property row did not exist, so
+   * there was nothing for a property_photos row to reference, and the
+   * ownership trigger in 0036 would have refused one. They were uploaded to
+   * the host's own drafts folder as the host chose them — a wizard that holds
+   * twelve photographs in memory until the final click loses all of them when
+   * a tab closes.
+   *
+   * Done AFTER the listing exists and deliberately not inside it: a photo
+   * failing to attach must not discard a complete listing. A listing with
+   * missing photos is recoverable from the editor; a listing that vanished is
+   * eleven steps of work gone.
+   */
+  const files = parsed.data.photos?.files ?? [];
+
+  if (files.length > 0) {
+    const { error: photoError } = await supabase.from("property_photos").insert(
+      files.map((file, index) => ({
+        property_id: property.id,
+        storage_path: file.path,
+        width: file.width,
+        height: file.height,
+        sort_order: index,
+        // Written at upload time, before the host has described anything.
+        // jsonb keyed by locale, not a bare string — see 0035.
+        alt_text: {},
+      })),
+    );
+
+    if (photoError) {
+      // Not a failure of the submission: the listing is created and under
+      // review. Logged so it is visible, and surfaced as a warning rather
+      // than an error the host cannot act on from this screen.
+      console.error("submitListingAction / photos:", photoError.message);
+      revalidatePath("/host/listings");
+      return {
+        ok: true,
+        slug: property.slug,
+        propertyId: property.id,
+        warning: [
+          identityWarning,
+          payoutWarning,
+          "Some photos did not attach. Add them from the listing editor.",
+        ]
+          .filter(Boolean)
+          .join(" "),
+      };
+    }
+  }
+
+  /**
+   * The saved draft has become a listing, so it stops being a draft.
+   *
+   * Left behind, /host/listings/new would resume it — and the host would
+   * submit the same property a second time without realising. The local
+   * copy is cleared by the wizard; this is the server one.
+   */
+  await supabase.from("listing_drafts").delete().eq("host_id", session.userId);
+
+  revalidatePath("/host/listings");
+
+  return {
+    ok: true,
+    slug: property.slug,
+    propertyId: property.id,
+    warning: [identityWarning, payoutWarning].filter(Boolean).join(" ") || undefined,
+  };
+}
+
+/**
+ * Database errors → something a host can act on.
+ *
+ * A raw Postgres message names our schema and helps nobody holding a
+ * half-finished listing.
+ */
+function translate(message: string | undefined): string {
+  if (!message) return "We could not submit your listing. Try again.";
+
+  if (/not_a_host/i.test(message)) {
+    return "Hosting is not enabled on your account yet. Refresh and try again.";
+  }
+  if (/incomplete_draft/i.test(message)) {
+    return "Some required details are missing. Check the title, city and country.";
+  }
+  if (/unknown_property_type/i.test(message)) {
+    return "That property type is no longer available. Choose another.";
+  }
+  if (/duplicate key|unique/i.test(message)) {
+    return "A listing with that name already exists. Try a slightly different title.";
+  }
+  if (/42501|insufficient_privilege/i.test(message)) {
+    return "Sign in again to submit your listing.";
+  }
+  return "We could not submit your listing. Try again.";
+}

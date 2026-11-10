@@ -1,0 +1,290 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import type { Metadata } from "next";
+import {
+  ArrowLeft, Ban, CalendarDays, FileText, Home, Mail, MapPin, Phone, ShieldCheck, Star,
+} from "lucide-react";
+
+import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { adminNav } from "@/components/layout/admin-nav";
+import { adminTabs } from "@/components/layout/mobile-tabs";
+import { Badge, VerificationBadge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardHeader } from "@/components/ui/card";
+import { Alert } from "@/components/ui/feedback";
+import { SafeImage } from "@/components/ui/safe-image";
+import { bookingsForGuest, bookingsForHost } from "@/lib/data/bookings";
+import { propertiesByHost, propertiesById } from "@/lib/data/properties";
+import { getUser } from "@/lib/data/users";
+import { formatDate, formatMoney, formatRelativeTime } from "@/lib/format";
+import type { AccountStatus } from "@/lib/data/types";
+import { requireMyProfile } from "@/server/queries/profiles";
+
+type Props = { params: Promise<{ id: string }> };
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { id } = await params;
+  const user = getUser(id);
+  return {
+    title: user ? `${user.displayName} · Users` : "User not found",
+    robots: { index: false, follow: false },
+  };
+}
+
+const STATUS_TONE: Record<AccountStatus, "success" | "danger" | "warning" | "neutral"> = {
+  active: "success",
+  suspended: "danger",
+  pending_deletion: "warning",
+  deleted: "neutral",
+};
+
+/**
+ * One account, everything an administrator needs to make a decision about it:
+ * identity, roles, listings, money and history.
+ *
+ * Deliberately read-mostly. The destructive controls (suspend, reinstate) are
+ * here, but impersonation is not — that lives behind a separate flow requiring
+ * a written reason, because "view as user" is the single most abusable button
+ * in any marketplace console.
+ */
+export default async function AdminUserDetailPage({ params }: Props) {
+  const { id } = await params;
+  const user = getUser(id);
+  if (!user) notFound();
+
+  const admin = await requireMyProfile();
+  const isHost = user.roles.includes("host");
+
+  const trips = bookingsForGuest(user.id);
+  const hosted = isHost ? bookingsForHost(user.id) : [];
+  const listings = isHost ? propertiesByHost(user.id) : [];
+
+  const guestSpendMinor = trips
+    .filter((b) => b.status === "completed" || b.status === "confirmed")
+    .reduce((sum, b) => sum + b.totalMinor, 0);
+
+  const hostEarnedMinor = hosted
+    .filter((b) => b.status === "completed")
+    .reduce((sum, b) => sum + b.hostPayoutMinor, 0);
+
+  return (
+    <DashboardShell
+      user={admin}
+      role="admin"
+      tabs={adminTabs()}
+      groups={adminNav()}
+      title={user.displayName}
+      subtitle={user.email}
+    >
+      <div className="space-y-5">
+        <Button variant="ghost" size="sm" leadingIcon={<ArrowLeft aria-hidden />} asChild>
+          <Link href="/admin/users">Back to users</Link>
+        </Button>
+
+        {user.accountStatus === "suspended" && (
+          <Alert tone="danger" icon={Ban} title="Account suspended">
+            This user cannot sign in, book, or receive payouts. Existing confirmed reservations are
+            unaffected — cancel them separately if that is the intent.
+          </Alert>
+        )}
+
+        {/* ------------------------------------------------------- identity */}
+        <Card>
+          <div className="flex flex-wrap items-start gap-5 p-5">
+            <span className="relative size-20 shrink-0 overflow-hidden rounded-full bg-brand-subtle">
+              <SafeImage
+                src={user.avatarUrl}
+                alt=""
+                fill
+                sizes="80px"
+                className="object-cover"
+                wrapperClassName="absolute inset-0"
+              />
+            </span>
+
+            <div className="min-w-56 flex-1 space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-h4 text-fg">{user.displayName}</h2>
+                <Badge tone={STATUS_TONE[user.accountStatus]} size="sm">
+                  {user.accountStatus === "active" ? "Active" : user.accountStatus.replace("_", " ")}
+                </Badge>
+                {user.isSuperhost && <Badge tone="brand" size="sm">Superhost</Badge>}
+              </div>
+
+              <dl className="grid gap-x-6 gap-y-1 text-body-sm sm:grid-cols-2">
+                <div className="flex items-center gap-2 text-fg-muted">
+                  <Mail className="size-3.5 shrink-0" aria-hidden />
+                  <dt className="sr-only">Email</dt>
+                  <dd>{user.email}</dd>
+                </div>
+                {user.phone && (
+                  <div className="flex items-center gap-2 text-fg-muted">
+                    <Phone className="size-3.5 shrink-0" aria-hidden />
+                    <dt className="sr-only">Phone</dt>
+                    <dd>{user.phone}</dd>
+                  </div>
+                )}
+                <div className="flex items-center gap-2 text-fg-muted">
+                  <MapPin className="size-3.5 shrink-0" aria-hidden />
+                  <dt className="sr-only">Location</dt>
+                  <dd>
+                    {user.city ? `${user.city}, ` : ""}
+                    {user.countryCode}
+                  </dd>
+                </div>
+                <div className="flex items-center gap-2 text-fg-muted">
+                  <CalendarDays className="size-3.5 shrink-0" aria-hidden />
+                  <dt className="sr-only">Member since</dt>
+                  <dd>Joined {formatDate(user.memberSince, "en-GB")}</dd>
+                </div>
+              </dl>
+
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {user.roles.map((r) => (
+                  <Badge
+                    key={r}
+                    tone={r.startsWith("admin_") ? "danger" : r === "host" ? "brand" : "neutral"}
+                    size="sm"
+                  >
+                    {r.replace("admin_", "admin · ")}
+                  </Badge>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex shrink-0 flex-col gap-2">
+              {user.accountStatus === "active" ? (
+                <Button variant="secondary" className="text-danger-fg" leadingIcon={<Ban aria-hidden />}>
+                  Suspend account
+                </Button>
+              ) : (
+                <Button variant="secondary">Reinstate account</Button>
+              )}
+              <Button variant="ghost" size="sm" asChild>
+                <Link href={`/messages?user=${user.id}`}>Message</Link>
+              </Button>
+            </div>
+          </div>
+        </Card>
+
+        {/* --------------------------------------------------- verification */}
+        <Card>
+          <CardHeader title="Identity verification" />
+          <div className="flex flex-wrap items-center gap-4 p-5 pt-0">
+            <VerificationBadge status={user.identityStatus} />
+            <p className="min-w-48 flex-1 text-body-sm text-fg-muted">
+              {user.identityStatus === "verified"
+                ? "Government ID checked and the name matched the payout account."
+                : user.identityStatus === "pending"
+                  ? "Documents submitted and awaiting review. The host cannot publish until this clears."
+                  : user.identityStatus === "rejected"
+                    ? "Last submission was rejected. The host must upload new documents."
+                    : user.identityStatus === "expired"
+                      ? "Documents have expired. Payouts are on hold until they are renewed."
+                      : "No documents submitted yet."}
+            </p>
+            {user.identityStatus === "pending" && (
+              <div className="flex gap-2">
+                <Button size="sm" variant="secondary" leadingIcon={<FileText aria-hidden />}>
+                  View documents
+                </Button>
+                <Button size="sm" leadingIcon={<ShieldCheck aria-hidden />}>
+                  Approve
+                </Button>
+              </div>
+            )}
+          </div>
+        </Card>
+
+        {/* -------------------------------------------------------- activity */}
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Stat label="Trips booked" value={String(trips.length)} hint={`${formatMoney(guestSpendMinor, user.preferredCurrency)} spent`} />
+          {isHost && <Stat label="Listings" value={String(listings.length)} hint={`${listings.filter((p) => p.status === "published").length} published`} />}
+          {isHost && <Stat label="Reservations hosted" value={String(hosted.length)} hint={`${formatMoney(hostEarnedMinor, user.preferredCurrency)} earned`} />}
+          <Stat
+            label="Last active"
+            value={user.lastActiveAt ? formatRelativeTime(user.lastActiveAt) : "Unknown"}
+            hint={user.responseRatePct ? `${user.responseRatePct}% response rate` : undefined}
+          />
+        </div>
+
+        {/* -------------------------------------------------------- listings */}
+        {isHost && listings.length > 0 && (
+          <Card>
+            <CardHeader title={`Listings (${listings.length})`} />
+            <ul className="divide-y divide-border-subtle">
+              {listings.map((p) => (
+                <li key={p.id} className="flex flex-wrap items-center gap-4 p-5">
+                  <Home className="size-4 shrink-0 text-fg-subtle" aria-hidden />
+                  <div className="min-w-48 flex-1">
+                    <Link href={`/rooms/${p.slug}`} className="text-body font-medium text-fg hover:text-brand">
+                      {p.title}
+                    </Link>
+                    <p className="text-body-sm text-fg-muted">
+                      {p.city}, {p.countryCode}
+                      {p.ratingCount > 0 && (
+                        <span className="ml-2 inline-flex items-center gap-1">
+                          <Star className="size-3 fill-current" aria-hidden />
+                          {p.ratingAvg.toFixed(1)} ({p.ratingCount})
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                  <Badge tone={p.status === "published" ? "success" : "neutral"} size="sm">
+                    {p.status.replace("_", " ")}
+                  </Badge>
+                  <Button size="sm" variant="ghost" asChild>
+                    <Link href={`/admin/moderation/listings/${p.id}`}>Review</Link>
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
+
+        {/* ------------------------------------------------------- bookings */}
+        {trips.length > 0 && (
+          <Card>
+            <CardHeader title={`Recent trips (${trips.length})`} />
+            <ul className="divide-y divide-border-subtle">
+              {trips.slice(0, 8).map((b) => {
+                const prop = propertiesById[b.propertyId];
+                return (
+                  <li key={b.id} className="flex flex-wrap items-center gap-4 p-5">
+                    <div className="min-w-48 flex-1">
+                      <Link href={`/admin/bookings/${b.ref}`} className="text-body font-medium text-fg hover:text-brand">
+                        {prop?.title ?? "Unknown property"}
+                      </Link>
+                      <p className="text-body-sm text-fg-muted tnum">
+                        {b.ref} · {formatDate(b.checkIn, "en-GB")} – {formatDate(b.checkOut, "en-GB")} ·{" "}
+                        {b.nights} night{b.nights === 1 ? "" : "s"}
+                      </p>
+                    </div>
+                    <span className="text-body-sm font-medium text-fg tnum">
+                      {formatMoney(b.totalMinor, b.currency)}
+                    </span>
+                    <Badge tone={b.status === "completed" ? "neutral" : b.status.startsWith("cancelled") ? "danger" : "success"} size="sm">
+                      {b.status.replace(/_/g, " ")}
+                    </Badge>
+                  </li>
+                );
+              })}
+            </ul>
+          </Card>
+        )}
+      </div>
+    </DashboardShell>
+  );
+}
+
+function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <Card>
+      <div className="p-5">
+        <p className="text-caption uppercase tracking-wide text-fg-subtle">{label}</p>
+        <p className="mt-1 text-h4 text-fg tnum">{value}</p>
+        {hint && <p className="text-body-sm text-fg-muted">{hint}</p>}
+      </div>
+    </Card>
+  );
+}

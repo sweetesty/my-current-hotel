@@ -1,0 +1,58 @@
+# Security checks on every push and pull request.
+#
+# Three gates, in increasing order of how often they fire:
+#
+#   secrets  — blocks a credential reaching the repository. Fails the build.
+#   deps     — fails on HIGH or CRITICAL only. Moderates in dev-only tooling
+#              are noise on a PR and would train everyone to ignore this job.
+#   types    — a type error is a correctness bug, and several of the security
+#              controls here (RLS-typed queries, money as integers) are
+#              enforced by the type system.
+#
+# Deliberately NOT here: a full `next build`. It needs real environment
+# variables, and putting production secrets into CI to prove the site compiles
+# is a worse trade than not proving it.
+
+name: security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history so the secret scan can see what was committed
+          # previously, not just the tip.
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Scan for committed credentials
+        run: npm run scan:secrets
+
+      - name: Dependency audit
+        # High and critical only. See the note at the top.
+        run: npm audit --audit-level=high
+
+      - name: Type check
+        run: npx tsc --noEmit
+
+      - name: Lint
+        run: npx next lint
+        continue-on-error: true
