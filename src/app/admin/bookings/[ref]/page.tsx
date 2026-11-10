@@ -10,12 +10,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Alert } from "@/components/ui/feedback";
-import { getBookingByRef } from "@/lib/data/bookings";
-import { disputesForBooking } from "@/lib/data/finance";
-import { propertiesById } from "@/lib/data/properties";
-import { usersById } from "@/lib/data/users";
 import { formatDate, formatMoney } from "@/lib/format";
-import { requireMyProfile } from "@/server/queries/profiles";
+import { getAllDisputes } from "@/server/queries/admin";
+import { getBookingByRef } from "@/server/queries/bookings";
+import { getPropertyById } from "@/server/queries/properties";
+import { getPublicProfile, requireMyProfile } from "@/server/queries/profiles";
 import { STATUS_TONE } from "../page";
 
 type Props = { params: Promise<{ ref: string }> };
@@ -35,14 +34,17 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
  */
 export default async function AdminBookingDetailPage({ params }: Props) {
   const { ref } = await params;
-  const booking = getBookingByRef(ref);
+  const booking = await getBookingByRef(ref);
   if (!booking) notFound();
 
   const admin = await requireMyProfile();
-  const property = propertiesById[booking.propertyId];
-  const guest = usersById[booking.guestId];
-  const host = usersById[booking.hostId];
-  const disputes = disputesForBooking(booking.id);
+  const property = await getPropertyById(booking.propertyId);
+  const guest = (await getPublicProfile(booking.guestId)) ?? undefined;
+  const host = (await getPublicProfile(booking.hostId)) ?? undefined;
+  // Filtered from the platform list rather than queried per booking: an admin
+  // opening one reservation does not warrant its own round trip for a table
+  // that is small and already fetched elsewhere in the console.
+  const disputes = (await getAllDisputes()).filter((d) => d.bookingId === booking.id);
 
   const lines = booking.breakdown.lines.filter((l) => l.kind !== "total");
 

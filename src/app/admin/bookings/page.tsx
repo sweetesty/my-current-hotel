@@ -10,11 +10,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
 import { Input } from "@/components/ui/form";
-import { bookings } from "@/lib/data/bookings";
-import { propertiesById } from "@/lib/data/properties";
-import { usersById } from "@/lib/data/users";
 import { formatDate, formatMoney } from "@/lib/format";
 import type { BookingStatus } from "@/lib/data/types";
+import { getAllBookings, getAllProperties, getAllUsers } from "@/server/queries/admin";
 import { requireMyProfile } from "@/server/queries/profiles";
 
 export const metadata: Metadata = { title: "Bookings", robots: { index: false, follow: false } };
@@ -57,7 +55,19 @@ export default async function AdminBookingsPage({ searchParams }: Props) {
   const admin = await requireMyProfile();
   const activeKey = filter ?? "all";
 
-  let list = [...bookings].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const [bookings, properties, users] = await Promise.all([
+    getAllBookings(500),
+    getAllProperties(500),
+    getAllUsers(500),
+  ]);
+
+  // Keyed for the lookups inside the rows, which cannot await.
+  const propertyMap = Object.fromEntries(properties.map((x) => [x.id, x]));
+  const userMap = Object.fromEntries(users.map((x) => [x.id, x]));
+
+  let list = [...bookings].sort((a, b) =>
+    (b.createdAt ?? "").localeCompare(a.createdAt ?? ""),
+  );
 
   list = list.filter((b) => {
     switch (activeKey) {
@@ -77,8 +87,8 @@ export default async function AdminBookingsPage({ searchParams }: Props) {
   if (q) {
     const needle = q.toLowerCase();
     list = list.filter((b) => {
-      const prop = propertiesById[b.propertyId];
-      const guest = usersById[b.guestId];
+      const prop = propertyMap[b.propertyId];
+      const guest = userMap[b.guestId];
       return (
         b.ref.toLowerCase().includes(needle) ||
         (prop?.title ?? "").toLowerCase().includes(needle) ||
@@ -163,8 +173,8 @@ export default async function AdminBookingsPage({ searchParams }: Props) {
                 </thead>
                 <tbody className="divide-y divide-border-subtle">
                   {list.map((b) => {
-                    const prop = propertiesById[b.propertyId];
-                    const guest = usersById[b.guestId];
+                    const prop = propertyMap[b.propertyId];
+                    const guest = userMap[b.guestId];
                     return (
                       <tr key={b.id}>
                         <th scope="row" className="px-5 py-4 font-normal">
@@ -197,7 +207,9 @@ export default async function AdminBookingsPage({ searchParams }: Props) {
                         </td>
                         <td className="px-5 py-4 text-body-sm text-fg-muted tnum">
                           {formatDate(b.checkIn, "en-GB")} – {formatDate(b.checkOut, "en-GB")}
-                          <span className="block text-fg-subtle">{b.nights}n · {b.adults + b.children} guests</span>
+                          <span className="block text-fg-subtle">
+                            {b.nights}n · {b.adults + b.children} guests
+                          </span>
                         </td>
                         <td className="px-5 py-4 text-right text-body-sm font-medium text-fg tnum">
                           {formatMoney(b.totalMinor, b.currency)}

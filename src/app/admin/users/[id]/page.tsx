@@ -13,18 +13,16 @@ import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Alert } from "@/components/ui/feedback";
 import { SafeImage } from "@/components/ui/safe-image";
-import { bookingsForGuest, bookingsForHost } from "@/lib/data/bookings";
-import { propertiesByHost, propertiesById } from "@/lib/data/properties";
-import { getUser } from "@/lib/data/users";
 import { formatDate, formatMoney, formatRelativeTime } from "@/lib/format";
 import type { AccountStatus } from "@/lib/data/types";
-import { requireMyProfile } from "@/server/queries/profiles";
+import { getAllBookings, getAllProperties } from "@/server/queries/admin";
+import { getPublicProfile, requireMyProfile } from "@/server/queries/profiles";
 
 type Props = { params: Promise<{ id: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
-  const user = getUser(id);
+  const user = await getPublicProfile(id);
   return {
     title: user ? `${user.displayName} · Users` : "User not found",
     robots: { index: false, follow: false },
@@ -49,15 +47,27 @@ const STATUS_TONE: Record<AccountStatus, "success" | "danger" | "warning" | "neu
  */
 export default async function AdminUserDetailPage({ params }: Props) {
   const { id } = await params;
-  const user = getUser(id);
+  const user = await getPublicProfile(id);
   if (!user) notFound();
 
   const admin = await requireMyProfile();
   const isHost = user.roles.includes("host");
 
-  const trips = bookingsForGuest(user.id);
-  const hosted = isHost ? bookingsForHost(user.id) : [];
-  const listings = isHost ? propertiesByHost(user.id) : [];
+  /**
+   * This person's activity, filtered from two platform reads.
+   *
+   * Three separate scoped queries would be tidier to write and three round
+   * trips to run; the console already holds these collections for its other
+   * screens, and cache() makes the second caller free.
+   */
+  const [allBookings, allProperties] = await Promise.all([
+    getAllBookings(500),
+    getAllProperties(500),
+  ]);
+
+  const trips = allBookings.filter((b) => b.guestId === user.id);
+  const hosted = isHost ? allBookings.filter((b) => b.hostId === user.id) : [];
+  const listings = isHost ? allProperties.filter((p) => p.hostId === user.id) : [];
 
   const guestSpendMinor = trips
     .filter((b) => b.status === "completed" || b.status === "confirmed")
@@ -248,7 +258,7 @@ export default async function AdminUserDetailPage({ params }: Props) {
             <CardHeader title={`Recent trips (${trips.length})`} />
             <ul className="divide-y divide-border-subtle">
               {trips.slice(0, 8).map((b) => {
-                const prop = propertiesById[b.propertyId];
+                const prop = allProperties.find((p) => p.id === b.propertyId);
                 return (
                   <li key={b.id} className="flex flex-wrap items-center gap-4 p-5">
                     <div className="min-w-48 flex-1">

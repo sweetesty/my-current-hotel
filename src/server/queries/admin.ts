@@ -203,7 +203,41 @@ export const getModerationQueue = cache(async (): Promise<AdminProperty[]> => {
 
 /* ----------------------------------------------------------- bookings -- */
 
-export const getAllBookings = cache(async (limit = 200): Promise<Partial<Booking>[]> => {
+/**
+ * A reservation as the console lists it.
+ *
+ * Explicit, like AdminUser and AdminProperty. Partial<Booking> would make
+ * `status`, `totalMinor` and every id optional, so each row would need a
+ * fallback for something the database guarantees — and a missing status would
+ * silently render as a default rather than as a bug.
+ */
+export type AdminBooking = {
+  id: string;
+  ref: string;
+  propertyId: string;
+  guestId: string;
+  hostId: string;
+  status: Booking["status"];
+  paymentStatus: Booking["paymentStatus"];
+  checkIn: string;
+  checkOut: string;
+  adults: number;
+  children: number;
+  /**
+   * Derived, not stored.
+   *
+   * check-out minus check-in. A column holding it would drift the moment
+   * either date changed — which they do, through decide_booking_change.
+   * Computed once here rather than at each of the screens that show it.
+   */
+  nights: number;
+  totalMinor: number;
+  hostPayoutMinor: number;
+  currency: CurrencyCode;
+  createdAt: string;
+};
+
+export const getAllBookings = cache(async (limit = 200): Promise<AdminBooking[]> => {
   const supabase = await createClient();
 
   const { data, error } = await supabase
@@ -230,6 +264,14 @@ export const getAllBookings = cache(async (limit = 200): Promise<Partial<Booking
     checkOut: row.check_out as string,
     adults: Number(row.adults ?? 0),
     children: Number(row.children ?? 0),
+    nights: Math.max(
+      0,
+      Math.round(
+        (new Date(row.check_out as string).getTime() -
+          new Date(row.check_in as string).getTime()) /
+          86_400_000,
+      ),
+    ),
     totalMinor: Number(row.total_minor ?? 0),
     hostPayoutMinor: Number(row.host_payout_minor ?? 0),
     currency: (row.listing_currency ?? "NGN") as CurrencyCode,
