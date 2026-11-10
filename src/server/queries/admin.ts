@@ -2,7 +2,7 @@ import "server-only";
 
 import { cache } from "react";
 
-import type { Booking, Property, User } from "@/lib/data/types";
+import type { Booking, DisputeStatus, PayoutStatus, Property, User } from "@/lib/data/types";
 import type { CurrencyCode } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 
@@ -233,6 +233,8 @@ export type AdminBooking = {
   nights: number;
   totalMinor: number;
   hostPayoutMinor: number;
+  refundMinor: number;
+  cancellationReason?: string;
   currency: CurrencyCode;
   createdAt: string;
 };
@@ -245,7 +247,8 @@ export const getAllBookings = cache(async (limit = 200): Promise<AdminBooking[]>
     .select(
       `id, booking_ref, property_id, guest_id, host_id, status, payment_status,
        check_in, check_out, adults, children, total_minor, host_payout_minor,
-       platform_revenue_minor, listing_currency, created_at`,
+       platform_revenue_minor, refund_minor, cancellation_reason,
+       listing_currency, created_at`,
     )
     .order("created_at", { ascending: false })
     .limit(limit);
@@ -274,6 +277,8 @@ export const getAllBookings = cache(async (limit = 200): Promise<AdminBooking[]>
     ),
     totalMinor: Number(row.total_minor ?? 0),
     hostPayoutMinor: Number(row.host_payout_minor ?? 0),
+    refundMinor: Number(row.refund_minor ?? 0),
+    cancellationReason: (row.cancellation_reason ?? undefined) as string | undefined,
     currency: (row.listing_currency ?? "NGN") as CurrencyCode,
     createdAt: row.created_at as string,
   }));
@@ -371,7 +376,7 @@ export const getAuditLog = cache(async (limit = 100) => {
 
   const { data, error } = await supabase
     .from("audit_log")
-    .select("id, actor_id, actor_role, action, entity_type, entity_id, summary, created_at")
+    .select("id, actor_id, actor_role, action, entity_type, entity_id, summary, ip, created_at")
     .order("created_at", { ascending: false })
     .limit(limit);
 
@@ -384,9 +389,10 @@ export const getAuditLog = cache(async (limit = 100) => {
     actorId: (row.actor_id ?? undefined) as string | undefined,
     actorRole: (row.actor_role ?? undefined) as string | undefined,
     action: (row.action ?? "") as string,
-    entity: (row.entity_type ?? "") as string,
+    entityType: (row.entity_type ?? "") as string,
     entityId: (row.entity_id ?? undefined) as string | undefined,
     summary: (row.summary ?? "") as string,
+    ip: (row.ip ?? undefined) as string | undefined,
     createdAt: row.created_at as string,
   }));
 });
@@ -408,16 +414,27 @@ export const getAllDisputes = cache(async (limit = 100) => {
   // this the one module whose results read differently from the rest.
   return (data ?? []).map((row) => ({
     id: row.id as string,
+    // The human-facing identifier. My first pass omitted it and I wrongly
+    // concluded the table had none, then changed the dashboard to show a
+    // truncated id instead. It is here.
+    reference: (row.reference ?? "") as string,
     bookingId: row.booking_id as string,
     openedBy: (row.opened_by ?? undefined) as string | undefined,
     against: row.against as string,
     category: (row.category ?? "") as string,
-    status: (row.status ?? "open") as string,
+    status: (row.status ?? "open") as DisputeStatus,
     summary: (row.summary ?? "") as string,
     claimMinor: Number(row.claim_minor ?? 0),
+    resolvedMinor: Number(row.resolved_minor ?? 0),
+    resolution: (row.resolution ?? undefined) as string | undefined,
     currency: (row.currency ?? "NGN") as CurrencyCode,
-    assignedAdmin: (row.assigned_admin ?? undefined) as string | undefined,
+    assignedAdminId: (row.assigned_admin ?? undefined) as string | undefined,
+    // evidence is a jsonb array; the console shows how many items were filed,
+    // not the items themselves — those are opened one dispute at a time.
+    evidenceCount: Array.isArray(row.evidence) ? row.evidence.length : 0,
     openedAt: row.opened_at as string,
+    slaDueAt: (row.sla_due_at ?? undefined) as string | undefined,
+    resolvedAt: (row.resolved_at ?? undefined) as string | undefined,
   }));
 });
 
@@ -431,7 +448,9 @@ export const getAllPayouts = cache(async (limit = 200) => {
     .select(
       `id, reference, host_id, status, amount_minor, currency,
        period_start, period_end, scheduled_for, paid_at, hold_reason,
-       payout_accounts ( bank_name, account_last4 )`,
+       failure_message,
+       payout_accounts ( bank_name, account_last4 ),
+       payout_items ( booking_id )`,
     )
     .order("scheduled_for", { ascending: false })
     .limit(limit);
@@ -444,7 +463,7 @@ export const getAllPayouts = cache(async (limit = 200) => {
       id: row.id as string,
       reference: row.reference as string,
       hostId: row.host_id as string,
-      status: row.status as string,
+      status: row.status as PayoutStatus,
       amountMinor: Number(row.amount_minor ?? 0),
       currency: (row.currency ?? "NGN") as CurrencyCode,
       periodStart: (row.period_start ?? "") as string,
@@ -452,6 +471,11 @@ export const getAllPayouts = cache(async (limit = 200) => {
       scheduledFor: (row.scheduled_for ?? "") as string,
       paidAt: (row.paid_at ?? undefined) as string | undefined,
       holdReason: (row.hold_reason ?? undefined) as string | undefined,
+      failureMessage: (row.failure_message ?? undefined) as string | undefined,
+      // Which bookings this run covers — the console lets an admin open them.
+      bookingIds: ((row.payout_items ?? []) as { booking_id: string }[]).map(
+        (item) => item.booking_id,
+      ),
       bankName: account?.bank_name ?? "Not set",
       accountLast4: account?.account_last4 ?? "----",
     };

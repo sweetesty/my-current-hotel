@@ -9,10 +9,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Alert, EmptyState } from "@/components/ui/feedback";
-import { payouts } from "@/lib/data/finance";
-import { usersById } from "@/lib/data/users";
 import { formatDate, formatMoney } from "@/lib/format";
 import type { PayoutStatus } from "@/lib/data/types";
+import { getAllPayouts, getAllUsers } from "@/server/queries/admin";
 import { requireMyProfile } from "@/server/queries/profiles";
 
 export const metadata: Metadata = { title: "Payouts", robots: { index: false, follow: false } };
@@ -50,6 +49,9 @@ export default async function AdminPayoutsPage({ searchParams }: Props) {
   const { status } = await searchParams;
   const admin = await requireMyProfile();
   const activeKey = status ?? "all";
+
+  const [payouts, users] = await Promise.all([getAllPayouts(), getAllUsers(500)]);
+  const userMap = Object.fromEntries(users.map((x) => [x.id, x]));
 
   const list = [...payouts]
     .filter((p) => activeKey === "all" || p.status === activeKey)
@@ -139,7 +141,7 @@ export default async function AdminPayoutsPage({ searchParams }: Props) {
                 </thead>
                 <tbody className="divide-y divide-border-subtle">
                   {list.map((p) => {
-                    const host = usersById[p.hostId];
+                    const host = userMap[p.hostId];
                     return (
                       <tr key={p.id}>
                         <th scope="row" className="px-5 py-4 font-normal">

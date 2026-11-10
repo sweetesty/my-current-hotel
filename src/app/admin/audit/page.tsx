@@ -7,9 +7,8 @@ import { adminTabs } from "@/components/layout/mobile-tabs";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Alert } from "@/components/ui/feedback";
-import { auditLog } from "@/lib/data/finance";
-import { usersById } from "@/lib/data/users";
 import { formatDate, formatRelativeTime } from "@/lib/format";
+import { getAllUsers, getAuditLog } from "@/server/queries/admin";
 import { requireMyProfile } from "@/server/queries/profiles";
 
 export const metadata: Metadata = { title: "Audit log", robots: { index: false, follow: false } };
@@ -26,6 +25,9 @@ const ACTION_TONE: Record<string, "danger" | "warning" | "success" | "info" | "n
 
 export default async function AdminAuditPage() {
   const admin = await requireMyProfile();
+
+  const [auditLog, users] = await Promise.all([getAuditLog(200), getAllUsers(500)]);
+  const userMap = Object.fromEntries(users.map((x) => [x.id, x]));
 
   return (
     <DashboardShell
@@ -46,7 +48,9 @@ export default async function AdminAuditPage() {
           <CardHeader title={`${auditLog.length} entries`} description="Newest first" />
           <ol className="divide-y divide-border-subtle">
             {auditLog.map((entry) => {
-              const actor = usersById[entry.actorId];
+              // Undefined when the account has since been deleted: the audit entry
+              // survives, the identity does not. See 0038.
+              const actor = entry.actorId ? userMap[entry.actorId] : undefined;
               return (
                 <li key={entry.id} className="flex flex-wrap items-start gap-4 p-5">
                   <span className="mt-1 flex size-9 shrink-0 items-center justify-center rounded-lg bg-bg-muted text-fg-muted">

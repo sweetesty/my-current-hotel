@@ -12,11 +12,14 @@ import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Alert } from "@/components/ui/feedback";
 import { StatTile } from "@/components/ui/stat-tile";
-import { bookings } from "@/lib/data/bookings";
-import { payouts, platformSummary } from "@/lib/data/finance";
-import { propertiesById } from "@/lib/data/properties";
-import { usersById } from "@/lib/data/users";
 import { formatDate, formatMoney, formatNumber, formatPercent } from "@/lib/format";
+import {
+  getAllBookings,
+  getAllPayouts,
+  getAllProperties,
+  getAllUsers,
+  getPlatformSummary,
+} from "@/server/queries/admin";
 import { requireMyProfile } from "@/server/queries/profiles";
 
 export const metadata: Metadata = {
@@ -26,7 +29,16 @@ export const metadata: Metadata = {
 
 export default async function AdminFinancePage() {
   const admin = await requireMyProfile();
-  const summary = platformSummary();
+  const [summary, payouts, bookings, properties, users] = await Promise.all([
+    getPlatformSummary(),
+    getAllPayouts(),
+    getAllBookings(500),
+    getAllProperties(500),
+    getAllUsers(500),
+  ]);
+
+  const propertyMap = Object.fromEntries(properties.map((x) => [x.id, x]));
+  const userMap = Object.fromEntries(users.map((x) => [x.id, x]));
 
   const held = payouts.filter((p) => p.status === "on_hold");
   const scheduled = payouts.filter((p) => p.status === "scheduled" || p.status === "processing");
@@ -138,7 +150,7 @@ export default async function AdminFinancePage() {
                           href={`/admin/users/${p.hostId}`}
                           className="underline-offset-4 hover:text-brand hover:underline"
                         >
-                          {usersById[p.hostId]?.displayName}
+                          {userMap[p.hostId]?.displayName}
                         </Link>
                       </td>
                       <td className="px-5 py-3.5">
@@ -180,7 +192,7 @@ export default async function AdminFinancePage() {
                           {b.ref}
                         </Link>
                         <p className="truncate text-body-sm text-fg-muted">
-                          {usersById[b.guestId]?.displayName} · {propertiesById[b.propertyId]?.title}
+                          {userMap[b.guestId]?.displayName} · {propertyMap[b.propertyId]?.title}
                         </p>
                         {b.cancellationReason && (
                           <p className="truncate text-body-sm text-fg-subtle">{b.cancellationReason}</p>

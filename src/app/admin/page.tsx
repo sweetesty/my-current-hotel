@@ -102,7 +102,7 @@ export default async function AdminOverviewPage() {
       label: "Open disputes",
       icon: ShieldAlert,
       href: "/admin/finance/disputes",
-      items: openDisputes.map((d) => ({ id: d.id, at: d.openedAt, label: d.summary || d.id.slice(0, 8) })),
+      items: openDisputes.map((d) => ({ id: d.id, at: d.openedAt, label: d.reference })),
       sla: 336,
     },
     {
@@ -299,7 +299,7 @@ export default async function AdminOverviewPage() {
                             href={`/admin/finance/disputes#${d.id}`}
                             className="text-body font-medium text-fg hover:text-brand"
                           >
-                            {d.summary || d.bookingId.slice(0, 8)}
+                            {d.reference}
                           </Link>
                           <p className="text-body-sm text-fg-muted">
                             {d.category.replace("_", " ")} ·{" "}

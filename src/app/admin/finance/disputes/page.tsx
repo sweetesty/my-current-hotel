@@ -11,12 +11,9 @@ import { Card } from "@/components/ui/card";
 import { Alert, EmptyState } from "@/components/ui/feedback";
 import { SafeImage } from "@/components/ui/safe-image";
 import { StatTile } from "@/components/ui/stat-tile";
-import { bookingsById } from "@/lib/data/bookings";
-import { disputes } from "@/lib/data/finance";
-import { propertiesById } from "@/lib/data/properties";
-import { usersById } from "@/lib/data/users";
 import { formatDate, formatMoney } from "@/lib/format";
 import type { DisputeStatus } from "@/lib/data/types";
+import { getAllBookings, getAllDisputes, getAllProperties, getAllUsers } from "@/server/queries/admin";
 import { requireMyProfile } from "@/server/queries/profiles";
 
 export const metadata: Metadata = { title: "Disputes", robots: { index: false, follow: false } };
@@ -44,6 +41,17 @@ const CATEGORY_LABEL: Record<string, string> = {
 
 export default async function AdminDisputesPage() {
   const admin = await requireMyProfile();
+
+  const [disputes, bookings, properties, users] = await Promise.all([
+    getAllDisputes(),
+    getAllBookings(500),
+    getAllProperties(500),
+    getAllUsers(500),
+  ]);
+
+  const bookingMap = Object.fromEntries(bookings.map((x) => [x.id, x]));
+  const propertyMap = Object.fromEntries(properties.map((x) => [x.id, x]));
+  const userMap = Object.fromEntries(users.map((x) => [x.id, x]));
 
   const open = disputes.filter((d) => !["closed", "resolved_guest", "resolved_host"].includes(d.status));
   const resolved = disputes.filter((d) => ["closed", "resolved_guest", "resolved_host"].includes(d.status));
@@ -93,13 +101,17 @@ export default async function AdminDisputesPage() {
         ) : (
           <ul className="space-y-4">
             {disputes.map((d) => {
-              const booking = bookingsById[d.bookingId];
-              const property = booking ? propertiesById[booking.propertyId] : undefined;
-              const opener = usersById[d.openedBy]!;
-              const against = usersById[d.against]!;
+              const booking = bookingMap[d.bookingId];
+              const property = booking ? propertyMap[booking.propertyId] : undefined;
+              const opener = d.openedBy ? userMap[d.openedBy] : undefined;
+              const against = userMap[d.against];
               const meta = STATUS_META[d.status];
               const isOpen = !["closed", "resolved_guest", "resolved_host"].includes(d.status);
-              const hoursToSla = (new Date(d.slaDueAt).getTime() - NOW) / 3_600_000;
+              // A dispute with no SLA deadline is not overdue; Infinity keeps the
+              // comparison below honest rather than treating "unset" as "now".
+              const hoursToSla = d.slaDueAt
+                ? (new Date(d.slaDueAt).getTime() - NOW) / 3_600_000
+                : Infinity;
 
               return (
                 <li key={d.id} id={d.id}>
@@ -154,7 +166,7 @@ export default async function AdminDisputesPage() {
                           <div key={role} className="flex items-center gap-3 rounded-lg bg-bg-subtle p-3">
                             <span className="relative size-9 shrink-0 overflow-hidden rounded-full bg-brand-subtle">
                               <SafeImage
-                                src={user.avatarUrl}
+                                src={user?.avatarUrl ?? ""}
                                 alt=""
                                 fill
                                 sizes="36px"
@@ -165,10 +177,10 @@ export default async function AdminDisputesPage() {
                             <div className="min-w-0">
                               <p className="text-caption uppercase tracking-wide text-fg-subtle">{role}</p>
                               <Link
-                                href={`/admin/users/${user.id}`}
+                                href={`/admin/users/${user?.id ?? ""}`}
                                 className="block truncate text-body-sm font-medium text-fg hover:text-brand"
                               >
-                                {user.displayName}
+                                {user?.displayName ?? "Account removed"}
                               </Link>
                             </div>
                           </div>
@@ -199,7 +211,7 @@ export default async function AdminDisputesPage() {
                         )}
                         <span className="ml-auto text-body-sm text-fg-subtle">
                           Opened {formatDate(d.openedAt.slice(0, 10), "en-GB")}
-                          {d.assignedAdminId && ` · assigned to ${usersById[d.assignedAdminId]?.givenName}`}
+                          {d.assignedAdminId && ` · assigned to ${userMap[d.assignedAdminId]?.givenName}`}
                         </span>
                       </div>
                     </div>
