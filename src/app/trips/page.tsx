@@ -7,9 +7,10 @@ import { guestNav } from "@/components/layout/guest-nav";
 import { guestTabs } from "@/components/layout/mobile-tabs";
 import { TripCard } from "@/components/trips/trip-card";
 import { Button } from "@/components/ui/button";
-import { EmptyState, SampleDataNotice } from "@/components/ui/feedback";
-import { bookingsForGuest, partitionBookings } from "@/lib/data/bookings";
-import { currentGuest } from "@/lib/data/users";
+import { EmptyState } from "@/components/ui/feedback";
+import { partitionBookings } from "@/lib/data/bookings";
+import { getMyTrips } from "@/server/queries/bookings";
+import { requireMyProfile } from "@/server/queries/profiles";
 
 export const metadata: Metadata = { title: "Trips", robots: { index: false, follow: false } };
 
@@ -25,8 +26,8 @@ export default async function TripsPage({ searchParams }: Props) {
   const { tab } = await searchParams;
   const active = (TABS.find((t) => t.key === tab)?.key ?? "upcoming") as (typeof TABS)[number]["key"];
 
-  const user = currentGuest;
-  const all = bookingsForGuest(user.id);
+  const user = await requireMyProfile();
+  const all = await getMyTrips();
   const grouped = partitionBookings(all);
   const list = grouped[active];
 
@@ -43,7 +44,6 @@ export default async function TripsPage({ searchParams }: Props) {
           <Link href="/search">Book another stay</Link>
         </Button>
       }
-      banner={<SampleDataNotice />}
     >
       {/* ------------------------------------------------------------- tabs */}
       <div className="mb-6 border-b border-border">

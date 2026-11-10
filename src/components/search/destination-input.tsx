@@ -151,7 +151,19 @@ export function DestinationInput({
       {open && (suggestions.length > 0 || showRecent) && (
         <div
           className={cn(
-            "absolute top-[calc(100%+10px)] z-50 max-h-[70vh] w-[min(92vw,22rem)] overflow-y-auto rounded-xl border border-border bg-surface-overlay shadow-e4 animate-scale-in",
+            /*
+             * Width follows the FIELD, with a floor for the narrow hero card.
+             *
+             * It was a flat `w-[min(92vw,22rem)]` — 22rem regardless of the
+             * input it belongs to. Inside the homepage hero, whose card is
+             * narrower than that, the panel spilled out past the card's right
+             * edge and read as a detached, scattered list rather than as a
+             * dropdown attached to the box above it.
+             *
+             * `min-w` keeps it usable when the field itself is very narrow;
+             * `max-w-[92vw]` keeps it on screen on a phone.
+             */
+            "absolute top-[calc(100%+10px)] z-50 max-h-[70vh] w-full min-w-[min(92vw,18rem)] max-w-[92vw] overflow-y-auto rounded-xl border border-border bg-surface-overlay shadow-e4 animate-scale-in",
             align === "center" ? "left-1/2 -translate-x-1/2" : "left-0",
           )}
         >
