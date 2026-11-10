@@ -4,8 +4,9 @@ import type { Metadata } from "next";
 import { Checkout } from "@/components/booking/checkout";
 import { SiteHeader } from "@/components/layout/site-header";
 import { checkUnitAvailability } from "@/lib/availability";
-import { getPropertyBySlug } from "@/lib/data/properties";
 import { quote } from "@/lib/pricing";
+import { getPropertyBySlug } from "@/server/queries/properties";
+import { requireMyProfile } from "@/server/queries/profiles";
 
 export const metadata: Metadata = {
   title: "Checkout",
@@ -26,10 +27,41 @@ export default async function BookPage({ searchParams }: Props) {
 
   if (!slug || !checkIn || !checkOut) redirect("/search");
 
-  const property = getPropertyBySlug(slug);
+  /**
+   * The signed-in guest, for the "Who is staying" form.
+   *
+   * requireMyProfile rather than an optional read: checkout collects the
+   * contact details the HOST will use to reach whoever arrives, and a
+   * half-filled booking by nobody in particular is not a thing this page
+   * should be able to produce.
+   */
+  const me = await requireMyProfile();
+  const guest = {
+    givenName: me.givenName,
+    familyName: me.familyName,
+    email: me.email,
+    phone: me.phone,
+  };
+
+  const property = await getPropertyBySlug(slug);
   if (!property || property.status !== "published") notFound();
 
-  const unit = property.units.find((u) => u.id === unitId) ?? property.units[0];
+  const unit = property.units.find((u) => u.id === unitId);
+
+  if (!unit) {
+    /**
+     * Back to the listing with the dates preserved, rather than a silent
+     * fallback to the first room.
+     *
+     * Falling back looked helpful and was not: the page then priced a room
+     * the guest had not chosen, and the mismatch only surfaced as a rejected
+     * hold at the final click — after the contact form had been filled in.
+     */
+    const back = new URLSearchParams({ from: checkIn, to: checkOut });
+    if (sp.adults) back.set("adults", String(one(sp.adults)));
+    if (sp.children) back.set("children", String(one(sp.children)));
+    redirect(`/rooms/${slug}?${back.toString()}#rooms`);
+  }
   if (!unit) notFound();
 
   const adults = Math.max(1, Number(one(sp.adults) ?? 2) || 2);
@@ -61,6 +93,7 @@ export default async function BookPage({ searchParams }: Props) {
       <SiteHeader />
       <main id="main">
         <Checkout
+          guest={guest}
           property={property}
           unit={unit}
           breakdown={breakdown}

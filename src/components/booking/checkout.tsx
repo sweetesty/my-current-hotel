@@ -19,7 +19,6 @@ import { Checkbox, Field, Input, RadioCard, RadioGroup, Textarea } from "@/compo
 import { SafeImage } from "@/components/ui/safe-image";
 import { CANCELLATION_POLICIES } from "@/lib/data/taxonomy";
 import type { PriceBreakdown as Breakdown, Property, Unit } from "@/lib/data/types";
-import { currentGuest } from "@/lib/data/users";
 import { formatDate, formatDateRange, formatMoney } from "@/lib/format";
 import { freeCancellationUntil } from "@/lib/pricing";
 import {
@@ -72,7 +71,18 @@ export function Checkout({
   adults,
   childrenCount,
   rooms,
+  guest,
 }: {
+  /**
+   * The SIGNED-IN guest.
+   *
+   * These fields were prefilled from `guest` — one hardcoded fixture
+   * person — so the "Who is staying" form opened with somebody else's name,
+   * email and phone already in it. Anyone who did not notice and edit every
+   * field would have sent a stranger's contact details to the host, on their
+   * own booking, and received no confirmation themselves.
+   */
+  guest: { givenName: string; familyName: string; email: string; phone?: string };
   property: Property;
   unit: Unit;
   breakdown: Breakdown;
@@ -90,10 +100,10 @@ export function Checkout({
   const [errors, setErrors] = React.useState<Record<string, string>>({});
 
   const [form, setForm] = React.useState({
-    firstName: currentGuest.givenName,
-    lastName: currentGuest.familyName,
-    email: currentGuest.email,
-    phone: currentGuest.phone ?? "",
+    firstName: guest.givenName,
+    lastName: guest.familyName,
+    email: guest.email,
+    phone: guest.phone ?? "",
     requests: "",
     arrivalTime: "",
     agreed: false,

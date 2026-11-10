@@ -248,6 +248,14 @@ export const PayoutSchema = z.object({
 });
 
 export const DraftSchema = z.object({
+  /**
+   * Steps the host has actually been through.
+   *
+   * Completion needs this as well as validation: EMPTY_DRAFT's defaults
+   * satisfy two schemas on their own, so without it those steps wore a green
+   * tick before anyone had opened them.
+   */
+  visited: z.array(z.string()).optional(),
   aboutYou: AboutYouSchema.partial(),
   verification: VerificationFields.partial(),
   propertyType: PropertyTypeSchema.partial(),
@@ -264,8 +272,24 @@ export const DraftSchema = z.object({
 export type Draft = z.infer<typeof DraftSchema>;
 
 /** Which steps are complete, for the progress rail and the submit gate. */
+/**
+ * A step is complete when it VALIDATES **and** the host has been through it.
+ *
+ * Validation alone was not enough, and it showed: EMPTY_DRAFT ships sensible
+ * defaults — maxAdults 2, bedrooms 1, minNights 2, bookingMode instant — which
+ * satisfy CapacitySchema and AvailabilitySchema on their own. So "Rooms &
+ * capacity" and "Availability" wore a green tick before the host had opened
+ * them, and the progress bar counted work nobody had done.
+ *
+ * `visited` is appended when a step is left via Continue. It is part of the
+ * draft, so it survives Save & exit and resuming on another device — the same
+ * as every other answer.
+ */
 export function completedSteps(draft: Draft): Record<StepKey, boolean> {
-  return {
+  const seen = new Set(draft.visited ?? []);
+  const done = (key: StepKey, valid: boolean) => valid && seen.has(key);
+
+  const validity = {
     "about-you": AboutYouSchema.safeParse(draft.aboutYou).success,
     verification: VerificationSchema.safeParse(draft.verification).success,
     "property-type": PropertyTypeSchema.safeParse(draft.propertyType).success,
@@ -279,6 +303,28 @@ export function completedSteps(draft: Draft): Record<StepKey, boolean> {
     payout: PayoutSchema.safeParse(draft.payout).success,
     review: false,
   };
+
+  return Object.fromEntries(
+    STEP_KEYS.map((key) => [key, done(key, validity[key])]),
+  ) as Record<StepKey, boolean>;
+}
+
+/**
+ * The furthest step a host may jump to.
+ *
+ * The sidebar let anyone click step 9 while 4 to 8 were untouched, which is
+ * how a listing reaches Review with no photos and no description. Navigation
+ * is allowed up to and including the first INCOMPLETE step — forward by one,
+ * backward freely, never skipping over unfinished work.
+ */
+export function furthestAllowedStep(draft: Draft): StepKey {
+  const done = completedSteps(draft);
+  return STEP_KEYS.find((key) => !done[key]) ?? STEP_KEYS[STEP_KEYS.length - 1]!;
+}
+
+export function canVisitStep(draft: Draft, step: StepKey): boolean {
+  const limit = STEP_KEYS.indexOf(furthestAllowedStep(draft));
+  return STEP_KEYS.indexOf(step) <= limit;
 }
 
 export function progressPct(draft: Draft) {

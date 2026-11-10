@@ -24,7 +24,7 @@ import { AMENITIES, AMENITY_GROUPS, CANCELLATION_POLICIES, PROPERTY_TYPES } from
 import { formatMoney } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
 import {
-  completedSteps, NIGERIAN_BANKS, progressPct, REGISTRATION_REQUIRED, STEPS,
+  canVisitStep, completedSteps, NIGERIAN_BANKS, progressPct, REGISTRATION_REQUIRED, STEPS,
   type Draft, type StepKey,
   AboutYouSchema, AmenitiesSchema, AvailabilitySchema, CapacitySchema, DescriptionSchema,
   LocationSchema, PayoutSchema, PhotosSchema, PricingSchema, PropertyTypeSchema, VerificationSchema,
@@ -207,6 +207,18 @@ export function OnboardingWizard({ step }: { step: StepKey }) {
       }
     }
 
+    /**
+     * Record that this step was actually completed by a person.
+     *
+     * Validation alone marked "Rooms & capacity" and "Availability" done
+     * before anyone opened them — EMPTY_DRAFT's defaults satisfy both
+     * schemas. A step now counts only once it has been passed through.
+     */
+    setDraft((d) => ({
+      ...d,
+      visited: [...new Set([...(d.visited ?? []), step])],
+    }));
+
     setErrors({});
     router.push(`/host/onboarding/${target}`);
   }
@@ -225,9 +237,20 @@ export function OnboardingWizard({ step }: { step: StepKey }) {
     }
 
     toast.success("Draft saved", {
-      description: "Pick up exactly where you left off from your host dashboard.",
+      description: "Pick up exactly where you left off — your listings are under Account.",
     });
-    router.push("/host/listings");
+
+    /**
+     * NOT /host/listings.
+     *
+     * That route is inside the (dashboard) group, which requireHost() guards.
+     * Somebody still part-way through onboarding has no host role yet — it is
+     * granted at submit — so the redirect bounced straight back here and
+     * "Save & exit" saved the draft and visibly did nothing.
+     *
+     * /account is somewhere they can actually go, whichever role they hold.
+     */
+    router.push("/account");
   }
 
   const groupedSteps = groupBy([...STEPS], (s) => s.group);
@@ -279,16 +302,33 @@ export function OnboardingWizard({ step }: { step: StepKey }) {
                   {items.map((s) => {
                     const isDone = done[s.key];
                     const isCurrent = s.key === step;
+                    /**
+                     * Steps beyond the first unfinished one are not clickable.
+                     *
+                     * The rail let anyone jump to step 9 with 4 to 8 untouched,
+                     * which is how a listing reaches Review with no photos and
+                     * no description. Back is always free; forward is one step
+                     * at a time.
+                     */
+                    const reachable = canVisitStep(draft, s.key);
                     return (
                       <li key={s.key}>
                         <Link
-                          href={`/host/onboarding/${s.key}`}
+                          href={reachable ? `/host/onboarding/${s.key}` : "#"}
                           aria-current={isCurrent ? "step" : undefined}
+                          aria-disabled={!reachable}
+                          tabIndex={reachable ? undefined : -1}
+                          title={reachable ? undefined : "Finish the earlier steps first"}
+                          onClick={(e) => {
+                            if (!reachable) e.preventDefault();
+                          }}
                           className={cn(
                             "flex items-center gap-2.5 rounded-md px-3 py-2 text-body-sm transition-colors",
                             isCurrent
                               ? "bg-brand-subtle font-semibold text-brand-subtle-fg"
-                              : "text-fg-muted hover:bg-bg-muted hover:text-fg",
+                              : reachable
+                                ? "text-fg-muted hover:bg-bg-muted hover:text-fg"
+                                : "cursor-not-allowed text-fg-subtle opacity-55",
                           )}
                         >
                           <span
