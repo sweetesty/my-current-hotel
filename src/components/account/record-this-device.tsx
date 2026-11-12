@@ -41,7 +41,7 @@ export function RecordThisDevice({ needsRecording }: { needsRecording: boolean }
       const { error } = await supabase.rpc("record_session_device", {
         p_user_agent: navigator.userAgent,
         // The IP is the server's to observe, not the browser's to claim.
-        p_ip: null,
+        p_ip: undefined,
       });
 
       if (error) {

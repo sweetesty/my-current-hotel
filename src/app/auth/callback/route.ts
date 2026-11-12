@@ -59,7 +59,7 @@ export async function GET(request: NextRequest) {
   if (userAgent) {
     const { error: deviceError } = await supabase.rpc("record_session_device", {
       p_user_agent: userAgent,
-      p_ip: request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null,
+      p_ip: request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? undefined,
     });
     if (deviceError) console.warn("record_session_device:", deviceError.message);
   }

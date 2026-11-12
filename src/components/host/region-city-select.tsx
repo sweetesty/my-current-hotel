@@ -68,6 +68,32 @@ export function RegionCitySelect({
   /* ------------------------------------------------------------ cities -- */
   const selectedState = states.find((s) => s.name === state);
 
+  /**
+   * Reconcile a state name that came from the map with the list's own name.
+   *
+   * The geocoder answers "Federal Capital Territory"; this list calls it
+   * "Abuja Federal Capital Territory". Both are right and they are not equal,
+   * so picking an address set a state the dropdown could not show and it went
+   * blank — the host then has to choose it again, which is exactly the work
+   * the autocomplete was added to remove.
+   *
+   * Matched on containment either way, which covers the common disagreement
+   * (one name is the other plus a qualifier) without pretending to be a
+   * general-purpose matcher. No match leaves it alone: a wrong state silently
+   * chosen is worse than an empty one.
+   */
+  React.useEffect(() => {
+    if (!state || selectedState || states.length === 0) return;
+
+    const needle = state.toLowerCase();
+    const found = states.find((s) => {
+      const hay = s.name.toLowerCase();
+      return hay === needle || hay.includes(needle) || needle.includes(hay);
+    });
+
+    if (found && found.name !== state) onStateChange(found.name);
+  }, [state, selectedState, states, onStateChange]);
+
   React.useEffect(() => {
     if (!countryCode || !selectedState) {
       setCities([]);

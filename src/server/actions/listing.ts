@@ -164,6 +164,27 @@ export async function submitListingAction(draft: Draft): Promise<SubmitListingRe
    * missing photos is recoverable from the editor; a listing that vanished is
    * eleven steps of work gone.
    */
+  /**
+   * Amenities the curated list had no word for.
+   *
+   * create_listing_from_draft matches the draft's amenity keys against the
+   * taxonomy and silently drops anything it does not recognise, which is
+   * correct for keys and would throw these away. They go to their own table,
+   * here, for the same reason the photos do: after the listing exists, so a
+   * failure costs a chip rather than eleven steps of work.
+   */
+  const customAmenities = parsed.data.amenities?.custom ?? [];
+
+  if (customAmenities.length > 0) {
+    const { error: customError } = await supabase.from("property_custom_amenities").insert(
+      customAmenities.map((label) => ({ property_id: property.id, label })),
+    );
+
+    if (customError) {
+      console.error("submitListingAction / custom amenities:", customError.message);
+    }
+  }
+
   const files = parsed.data.photos?.files ?? [];
 
   if (files.length > 0) {

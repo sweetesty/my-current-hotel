@@ -35,6 +35,8 @@ type Suggestion = {
   countryCode: string | null;
   lat: number;
   lng: number;
+  /** The area was matched, not the address as typed. */
+  approximate?: boolean;
 };
 
 export function AddressAutocomplete({
@@ -98,8 +100,18 @@ export function AddressAutocomplete({
 
   function choose(suggestion: Suggestion) {
     justChose.current = true;
-    onChange(suggestion.addressLine1);
-    onResolved(suggestion);
+    /**
+     * An area match must not overwrite the street the host typed.
+     *
+     * "10 Kayes Street Wuse Wupa" is not in OpenStreetMap; "Wuse Wupa" is.
+     * Replacing the line with "Wuse Wupa" would throw away the house number
+     * and street — the only part a driver actually needs — in exchange for a
+     * pin. Take the pin, the city and the state; leave their words alone.
+     */
+    onChange(suggestion.approximate ? value : suggestion.addressLine1);
+    onResolved(
+      suggestion.approximate ? { ...suggestion, addressLine1: value } : suggestion,
+    );
     setOpen(false);
     setSuggestions([]);
   }
@@ -140,7 +152,14 @@ export function AddressAutocomplete({
                 className="flex w-full items-start gap-2 px-3 py-2.5 text-left transition-colors hover:bg-bg-subtle"
               >
                 <MapPin className="mt-0.5 size-3.5 shrink-0 text-fg-subtle" aria-hidden />
-                <span className="min-w-0 text-body-sm text-fg">{suggestion.label}</span>
+                <span className="min-w-0">
+                  <span className="block text-body-sm text-fg">{suggestion.label}</span>
+                  {suggestion.approximate && (
+                    <span className="block text-body-sm text-fg-subtle">
+                      Area only — keeps what you typed, sets the map pin
+                    </span>
+                  )}
+                </span>
               </button>
             </li>
           ))}

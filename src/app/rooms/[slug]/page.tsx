@@ -316,6 +316,34 @@ export default async function ListingPage({ params }: Props) {
               <section id="facilities" className="scroll-mt-32 border-t border-border-subtle pt-10">
                 <h2 className="mb-5 text-h2">What this place offers</h2>
                 <AmenityGrid amenityKeys={property.amenityKeys} />
+
+                {/*
+                  * What the host added themselves.
+                  *
+                  * Shown apart from the grid above, and without icons,
+                  * because they are words rather than taxonomy keys — there
+                  * is no icon to pick and nothing to filter on. Saying "Also
+                  * at this place" is honest about that difference instead of
+                  * dressing free text up as a checked fact.
+                  */}
+                {property.customAmenities && property.customAmenities.length > 0 && (
+                  <div className="mt-6 border-t border-border-subtle pt-5">
+                    <h3 className="mb-3 text-h3">Also at this place</h3>
+                    <ul className="flex flex-wrap gap-2">
+                      {property.customAmenities.map((label) => (
+                        <li
+                          key={label}
+                          className="rounded-full border border-border bg-bg-subtle px-3.5 py-1.5 text-body-sm text-fg"
+                        >
+                          {label}
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="mt-2 text-body-sm text-fg-subtle">
+                      Described by the host.
+                    </p>
+                  </div>
+                )}
               </section>
 
               {/* -------------------------------------------- location */}

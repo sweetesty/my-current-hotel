@@ -48,6 +48,7 @@ const SELECT = `
   property_translations ( locale, title, summary, description, neighbourhood_description, getting_around ),
   property_photos ( id, storage_path, alt_text, sort_order, is_cover ),
   property_amenities ( amenities ( key ) ),
+  property_custom_amenities ( label ),
   units (
     id, name, unit_type, max_adults, max_children, max_infants, max_occupancy,
     bedrooms, beds, bathrooms, size_sqm, bed_configuration, base_nightly_minor,
@@ -188,6 +189,12 @@ function toProperty(row: any): Property {
     amenityKeys: (row.property_amenities ?? [])
       .map((pa: any) => pa.amenities?.key)
       .filter(Boolean),
+    /**
+     * Words the host added because the curated list had none. Kept separate
+     * from amenityKeys all the way through: those are taxonomy keys that map
+     * to an icon and a filter, these are free text that maps to neither.
+     */
+    customAmenities: (row.property_custom_amenities ?? []).map((c: any) => c.label),
     houseRules: row.house_rules ?? { pets: false, smoking: false, parties: false },
 
     ratingAvg: Number(row.rating_avg ?? 0),

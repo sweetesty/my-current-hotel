@@ -163,6 +163,14 @@ export const CapacitySchema = z.object({
 
 export const AmenitiesSchema = z.object({
   amenities: z.array(z.string()).min(5, "Pick at least 5 — listings with fewer convert poorly"),
+  /**
+   * Free text for what the curated list has no word for.
+   *
+   * Deliberately separate from `amenities`: those are taxonomy keys that
+   * search filters on, and these are words a host chose. Capped so the step
+   * stays a list of amenities rather than a second description.
+   */
+  custom: z.array(z.string().trim().min(2).max(60)).max(12).optional(),
 });
 
 /**

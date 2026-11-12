@@ -39,7 +39,7 @@ export async function markNotificationsReadAction(
    * at another account.
    */
   const { data, error } = await supabase.rpc("mark_notifications_read", {
-    p_ids: parsed.data.ids ?? null,
+    p_ids: parsed.data.ids ?? undefined,
   });
 
   if (error) {

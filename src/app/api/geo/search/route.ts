@@ -31,16 +31,8 @@ const USER_AGENT =
   process.env.NOMINATIM_USER_AGENT ??
   "MyCurrentHotel/1.0 (listing address lookup; contact via mycurrenthotel.com)";
 
-export async function GET(request: NextRequest) {
-  const params = request.nextUrl.searchParams;
-  const q = params.get("q")?.trim();
-  const country = params.get("country")?.toLowerCase();
-
-  // Below three characters every query matches half a continent.
-  if (!q || q.length < 3) {
-    return NextResponse.json({ results: [] });
-  }
-
+/** One call to Nominatim. Returns the raw rows, or [] on any failure. */
+async function lookup(q: string, country?: string) {
   const url = new URL("https://nominatim.openstreetmap.org/search");
   url.searchParams.set("q", q);
   url.searchParams.set("format", "jsonv2");
@@ -52,20 +44,59 @@ export async function GET(request: NextRequest) {
     url.searchParams.set("countrycodes", country);
   }
 
+  const response = await fetch(url, {
+    headers: { "User-Agent": USER_AGENT, "Accept-Language": "en" },
+    signal: AbortSignal.timeout(8000),
+    next: { revalidate: 86400 },
+  });
+
+  if (!response.ok) {
+    console.error("geo/search: nominatim returned", response.status);
+    return [];
+  }
+
+  /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+  return (await response.json()) as any[];
+}
+
+export async function GET(request: NextRequest) {
+  const params = request.nextUrl.searchParams;
+  const q = params.get("q")?.trim();
+  const country = params.get("country")?.toLowerCase();
+
+  // Below three characters every query matches half a continent.
+  if (!q || q.length < 3) {
+    return NextResponse.json({ results: [] });
+  }
+
   try {
-    const response = await fetch(url, {
-      headers: { "User-Agent": USER_AGENT, "Accept-Language": "en" },
-      signal: AbortSignal.timeout(8000),
-      next: { revalidate: 86400 },
-    });
-
-    if (!response.ok) {
-      console.error("geo/search: nominatim returned", response.status);
-      return NextResponse.json({ results: [] });
-    }
-
     /* eslint-disable @typescript-eslint/no-explicit-any */
-    const rows = (await response.json()) as any[];
+    let rows = (await lookup(q, country)) as any[];
+
+    /**
+     * Nothing for the full address? Try the area at the end of it.
+     *
+     * "10 Kayes Street Wuse Wupa" returns nothing from OpenStreetMap — that
+     * street simply is not in the map — while "Wuse Wupa" returns the
+     * district. Most real Nigerian addresses behave this way, so an exact
+     * match or nothing means the field looks broken precisely for the people
+     * it is meant to serve.
+     *
+     * Dropping to the last two words gets the neighbourhood, which is what
+     * the pin needs to be near. The typed line is kept exactly as written —
+     * the suggestion fills the map and the city, never the street.
+     *
+     * ONE retry only. The upstream service asks for a request a second and
+     * this already runs per keystroke-pause; walking every suffix would be
+     * both slow and rude. Results are cached for a day.
+     */
+    const words = q.split(/\s+/).filter(Boolean);
+    let approximate = false;
+
+    if (rows.length === 0 && words.length > 2) {
+      rows = await lookup(words.slice(-2).join(" "), country);
+      approximate = rows.length > 0;
+    }
 
     const results = rows.map((row) => {
       const a = row.address ?? {};
@@ -91,6 +122,12 @@ export async function GET(request: NextRequest) {
         countryCode: (a.country_code ?? "").toUpperCase() || null,
         lat: Number(row.lat),
         lng: Number(row.lon),
+        /**
+         * True when this came from the area fallback rather than the address
+         * as typed, so the list can say so instead of implying an exact
+         * match it does not have.
+         */
+        approximate,
       };
     });
 

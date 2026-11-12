@@ -124,6 +124,7 @@ export type Database = {
           delta_minor: number
           id: string
           message: string | null
+          quoted_breakdown: Json | null
           quoted_payout_minor: number
           quoted_revenue_minor: number
           quoted_total_minor: number
@@ -143,6 +144,7 @@ export type Database = {
           delta_minor: number
           id?: string
           message?: string | null
+          quoted_breakdown?: Json | null
           quoted_payout_minor: number
           quoted_revenue_minor: number
           quoted_total_minor: number
@@ -162,6 +164,7 @@ export type Database = {
           delta_minor?: number
           id?: string
           message?: string | null
+          quoted_breakdown?: Json | null
           quoted_payout_minor?: number
           quoted_revenue_minor?: number
           quoted_total_minor?: number
@@ -379,6 +382,65 @@ export type Database = {
             columns: ["unit_id"]
             isOneToOne: false
             referencedRelation: "units"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      booking_transfer_claims: {
+        Row: {
+          bank_reference: string | null
+          booking_id: string
+          claimed_amount_minor: number
+          claimed_currency: string
+          created_at: string
+          guest_id: string
+          id: string
+          note: string | null
+          proof_path: string
+          review_note: string | null
+          reviewed_at: string | null
+          reviewed_by: string | null
+          sender_name: string | null
+          status: Database["public"]["Enums"]["transfer_claim_status"]
+        }
+        Insert: {
+          bank_reference?: string | null
+          booking_id: string
+          claimed_amount_minor: number
+          claimed_currency: string
+          created_at?: string
+          guest_id: string
+          id?: string
+          note?: string | null
+          proof_path: string
+          review_note?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          sender_name?: string | null
+          status?: Database["public"]["Enums"]["transfer_claim_status"]
+        }
+        Update: {
+          bank_reference?: string | null
+          booking_id?: string
+          claimed_amount_minor?: number
+          claimed_currency?: string
+          created_at?: string
+          guest_id?: string
+          id?: string
+          note?: string | null
+          proof_path?: string
+          review_note?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          sender_name?: string | null
+          status?: Database["public"]["Enums"]["transfer_claim_status"]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "booking_transfer_claims_booking_id_fkey"
+            columns: ["booking_id"]
+            isOneToOne: false
+            referencedRelation: "bookings"
             referencedColumns: ["id"]
           },
         ]
@@ -610,6 +672,24 @@ export type Database = {
           rules?: Json
           summary?: string
           tier?: Database["public"]["Enums"]["cancellation_tier"]
+        }
+        Relationships: []
+      }
+      chargeable_currencies: {
+        Row: {
+          added_at: string
+          currency: string
+          note: string | null
+        }
+        Insert: {
+          added_at?: string
+          currency: string
+          note?: string | null
+        }
+        Update: {
+          added_at?: string
+          currency?: string
+          note?: string | null
         }
         Relationships: []
       }
@@ -1017,6 +1097,71 @@ export type Database = {
           },
         ]
       }
+      host_applications: {
+        Row: {
+          about: string | null
+          decided_at: string | null
+          decided_by: string | null
+          decision_note: string | null
+          id: string
+          property_summary: string | null
+          status: string
+          submitted_at: string
+          user_id: string
+        }
+        Insert: {
+          about?: string | null
+          decided_at?: string | null
+          decided_by?: string | null
+          decision_note?: string | null
+          id?: string
+          property_summary?: string | null
+          status?: string
+          submitted_at?: string
+          user_id: string
+        }
+        Update: {
+          about?: string | null
+          decided_at?: string | null
+          decided_by?: string | null
+          decision_note?: string | null
+          id?: string
+          property_summary?: string | null
+          status?: string
+          submitted_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "host_applications_decided_by_fkey"
+            columns: ["decided_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "host_applications_decided_by_fkey"
+            columns: ["decided_by"]
+            isOneToOne: false
+            referencedRelation: "public_profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "host_applications_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "host_applications_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "public_profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       ical_feeds: {
         Row: {
           created_at: string
@@ -1347,6 +1492,7 @@ export type Database = {
           id: string
           is_system: boolean
           sender_id: string | null
+          shared_property_id: string | null
           system_event: string | null
           thread_id: string
         }
@@ -1361,6 +1507,7 @@ export type Database = {
           id?: string
           is_system?: boolean
           sender_id?: string | null
+          shared_property_id?: string | null
           system_event?: string | null
           thread_id: string
         }
@@ -1375,6 +1522,7 @@ export type Database = {
           id?: string
           is_system?: boolean
           sender_id?: string | null
+          shared_property_id?: string | null
           system_event?: string | null
           thread_id?: string
         }
@@ -1394,6 +1542,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "messages_shared_property_id_fkey"
+            columns: ["shared_property_id"]
+            isOneToOne: false
+            referencedRelation: "properties"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "messages_thread_id_fkey"
             columns: ["thread_id"]
             isOneToOne: false
@@ -1402,69 +1557,18 @@ export type Database = {
           },
         ]
       }
-      booking_transfer_claims: {
-        Row: {
-          bank_reference: string | null
-          booking_id: string
-          claimed_amount_minor: number
-          claimed_currency: string
-          created_at: string
-          guest_id: string
-          id: string
-          note: string | null
-          proof_path: string
-          review_note: string | null
-          reviewed_at: string | null
-          reviewed_by: string | null
-          sender_name: string | null
-          status: Database["public"]["Enums"]["transfer_claim_status"]
-        }
-        Insert: {
-          bank_reference?: string | null
-          booking_id?: string
-          claimed_amount_minor?: number
-          claimed_currency?: string
-          created_at?: string
-          guest_id?: string
-          id?: string
-          note?: string | null
-          proof_path?: string
-          review_note?: string | null
-          reviewed_at?: string | null
-          reviewed_by?: string | null
-          sender_name?: string | null
-          status?: Database["public"]["Enums"]["transfer_claim_status"]
-        }
-        Update: {
-          bank_reference?: string | null
-          booking_id?: string
-          claimed_amount_minor?: number
-          claimed_currency?: string
-          created_at?: string
-          guest_id?: string
-          id?: string
-          note?: string | null
-          proof_path?: string
-          review_note?: string | null
-          reviewed_at?: string | null
-          reviewed_by?: string | null
-          sender_name?: string | null
-          status?: Database["public"]["Enums"]["transfer_claim_status"]
-        }
-        Relationships: []
-      }
       notification_outbox: {
         Row: {
           attempts: number
           channel: Database["public"]["Enums"]["notification_channel"]
           created_at: string
           dedupe_key: string | null
-          read_at: string | null
           event_key: string
           failed_at: string | null
           id: number
           last_error: string | null
           payload: Json
+          read_at: string | null
           scheduled_for: string
           sent_at: string | null
           user_id: string
@@ -1474,12 +1578,12 @@ export type Database = {
           channel: Database["public"]["Enums"]["notification_channel"]
           created_at?: string
           dedupe_key?: string | null
-          read_at?: string | null
           event_key: string
           failed_at?: string | null
           id?: number
           last_error?: string | null
           payload: Json
+          read_at?: string | null
           scheduled_for?: string
           sent_at?: string | null
           user_id: string
@@ -1489,12 +1593,12 @@ export type Database = {
           channel?: Database["public"]["Enums"]["notification_channel"]
           created_at?: string
           dedupe_key?: string | null
-          read_at?: string | null
           event_key?: string
           failed_at?: string | null
           id?: number
           last_error?: string | null
           payload?: Json
+          read_at?: string | null
           scheduled_for?: string
           sent_at?: string | null
           user_id?: string
@@ -1610,6 +1714,7 @@ export type Database = {
         Row: {
           amount_minor: number
           authorization_code: string | null
+          authorization_revoked_at: string | null
           booking_id: string
           card_bank: string | null
           card_brand: string | null
@@ -1635,6 +1740,7 @@ export type Database = {
         Insert: {
           amount_minor: number
           authorization_code?: string | null
+          authorization_revoked_at?: string | null
           booking_id: string
           card_bank?: string | null
           card_brand?: string | null
@@ -1660,6 +1766,7 @@ export type Database = {
         Update: {
           amount_minor?: number
           authorization_code?: string | null
+          authorization_revoked_at?: string | null
           booking_id?: string
           card_bank?: string | null
           card_brand?: string | null
@@ -2235,6 +2342,35 @@ export type Database = {
           },
           {
             foreignKeyName: "property_amenities_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: false
+            referencedRelation: "properties"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      property_custom_amenities: {
+        Row: {
+          created_at: string
+          id: string
+          label: string
+          property_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          label: string
+          property_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          label?: string
+          property_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "property_custom_amenities_property_id_fkey"
             columns: ["property_id"]
             isOneToOne: false
             referencedRelation: "properties"
@@ -2850,6 +2986,30 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      session_devices: {
+        Row: {
+          ip: string | null
+          session_id: string
+          updated_at: string
+          user_agent: string | null
+          user_id: string
+        }
+        Insert: {
+          ip?: string | null
+          session_id: string
+          updated_at?: string
+          user_agent?: string | null
+          user_id: string
+        }
+        Update: {
+          ip?: string | null
+          session_id?: string
+          updated_at?: string
+          user_agent?: string | null
+          user_id?: string
+        }
+        Relationships: []
       }
       spatial_ref_sys: {
         Row: {
@@ -3539,35 +3699,6 @@ export type Database = {
           },
         ]
       }
-      host_applications: {
-        Row: {
-          id: string
-          user_id: string
-          status: string
-          about: string | null
-          property_summary: string | null
-          submitted_at: string
-          decided_at: string | null
-          decided_by: string | null
-          decision_note: string | null
-        }
-        Insert: {
-          id?: string
-          user_id: string
-          status?: string
-          about?: string | null
-          property_summary?: string | null
-        }
-        Update: {
-          status?: string
-          about?: string | null
-          property_summary?: string | null
-          decided_at?: string | null
-          decided_by?: string | null
-          decision_note?: string | null
-        }
-        Relationships: []
-      }
       wishlists: {
         Row: {
           created_at: string
@@ -3618,15 +3749,32 @@ export type Database = {
           booking_ref: string | null
           charge_currency: string | null
           guest_id: string | null
-          payment_attempt_status: string | null
+          payment_attempt_status:
+            | Database["public"]["Enums"]["payment_status"]
+            | null
           payment_attempted_at: string | null
-          payment_status: string | null
+          payment_status: Database["public"]["Enums"]["payment_status"] | null
           provider: string | null
           provider_reference: string | null
-          status: string | null
+          status: Database["public"]["Enums"]["booking_status"] | null
           total_minor: number | null
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "bookings_guest_id_fkey"
+            columns: ["guest_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bookings_guest_id_fkey"
+            columns: ["guest_id"]
+            isOneToOne: false
+            referencedRelation: "public_profiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       geography_columns: {
         Row: {
@@ -3885,7 +4033,28 @@ export type Database = {
         Args: { p_dates: string[]; p_feed_id: string }
         Returns: number
       }
+      apply_to_host: {
+        Args: { p_about?: string; p_property_summary?: string }
+        Returns: {
+          about: string | null
+          decided_at: string | null
+          decided_by: string | null
+          decision_note: string | null
+          id: string
+          property_summary: string | null
+          status: string
+          submitted_at: string
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "host_applications"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       become_host: { Args: never; Returns: undefined }
+      booking_balance_due: { Args: { p_booking_ref: string }; Returns: number }
       cancel_booking: {
         Args: { p_booking_ref: string; p_reason?: string }
         Returns: {
@@ -4086,8 +4255,38 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      custom_access_token_hook: { Args: { event: Json }; Returns: Json }
       decide_booking_change: {
         Args: { p_accept: boolean; p_note?: string; p_request_id: string }
+        Returns: {
+          adults: number
+          booking_id: string
+          check_in: string
+          check_out: string
+          children: number
+          created_at: string
+          decided_at: string | null
+          decided_by: string | null
+          decision_note: string | null
+          delta_minor: number
+          id: string
+          message: string | null
+          quoted_breakdown: Json | null
+          quoted_payout_minor: number
+          quoted_revenue_minor: number
+          quoted_total_minor: number
+          requested_by: string | null
+          status: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "booking_change_requests"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      decide_booking_request: {
+        Args: { p_accept: boolean; p_booking_ref: string; p_note?: string }
         Returns: {
           adults: number
           arrival_time: string | null
@@ -4138,6 +4337,30 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      decide_host_application: {
+        Args: { p_application_id: string; p_approve: boolean; p_note?: string }
+        Returns: {
+          about: string | null
+          decided_at: string | null
+          decided_by: string | null
+          decision_note: string | null
+          id: string
+          property_summary: string | null
+          status: string
+          submitted_at: string
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "host_applications"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      decide_transfer_claim: {
+        Args: { p_approve: boolean; p_claim_id: string; p_note?: string }
+        Returns: Database["public"]["Enums"]["transfer_claim_status"]
+      }
       disablelongtransactions: { Args: never; Returns: string }
       dropgeometrycolumn:
         | {
@@ -4172,6 +4395,11 @@ export type Database = {
       enablelongtransactions: { Args: never; Returns: string }
       equals: { Args: { geom1: unknown; geom2: unknown }; Returns: boolean }
       expire_stale_holds: { Args: never; Returns: number }
+      export_my_data: { Args: never; Returns: Json }
+      forget_saved_card: {
+        Args: { p_authorization_code: string }
+        Returns: number
+      }
       geometry: { Args: { "": string }; Returns: unknown }
       geometry_above: {
         Args: { geom1: unknown; geom2: unknown }
@@ -4294,8 +4522,49 @@ export type Database = {
         }[]
       }
       gettransactionid: { Args: never; Returns: unknown }
+      host_calendar: {
+        Args: { p_from: string; p_to: string; p_unit_id: string }
+        Returns: {
+          booked_count: number
+          date: string
+          is_available: boolean
+          min_nights: number
+          nightly_minor: number
+          note: string
+          total_instances: number
+        }[]
+      }
+      is_admin_caller: { Args: never; Returns: boolean }
       longtransactionsenabled: { Args: never; Returns: boolean }
+      mark_notifications_read: { Args: { p_ids?: number[] }; Returns: number }
       mark_thread_read: { Args: { p_thread_id: string }; Returns: undefined }
+      my_saved_cards: {
+        Args: never
+        Returns: {
+          authorization_code: string
+          bank: string
+          brand: string
+          last_used_at: string
+          last4: string
+        }[]
+      }
+      my_sessions: {
+        Args: never
+        Returns: {
+          created_at: string
+          device_recorded: boolean
+          id: string
+          ip: string
+          is_current: boolean
+          last_seen_at: string
+          user_agent: string
+        }[]
+      }
+      my_sign_in_methods: { Args: never; Returns: string[] }
+      notify_user: {
+        Args: { p_event_key: string; p_payload: Json; p_user: string }
+        Returns: undefined
+      }
       populate_geometry_columns:
         | { Args: { tbl_oid: unknown; use_typmod?: boolean }; Returns: number }
         | { Args: { use_typmod?: boolean }; Returns: string }
@@ -4344,10 +4613,24 @@ export type Database = {
           total_minor: number
         }[]
       }
+      prune_session_devices: { Args: never; Returns: number }
       read_message_raw: { Args: { p_message: string }; Returns: string }
       record_ical_error: {
         Args: { p_error: string; p_feed_id: string }
         Returns: undefined
+      }
+      record_session_device: {
+        Args: { p_ip?: string; p_user_agent: string }
+        Returns: undefined
+      }
+      refund_booking_payment: {
+        Args: {
+          p_amount_minor?: number
+          p_payment_id: string
+          p_provider_reference?: string
+          p_reason?: string
+        }
+        Returns: number
       }
       release_due_payouts: {
         Args: never
@@ -4362,6 +4645,10 @@ export type Database = {
       reorder_photos: {
         Args: { p_ids: string[]; p_property_id: string }
         Returns: undefined
+      }
+      request_account_deletion: {
+        Args: { p_cancel?: boolean }
+        Returns: string
       }
       request_booking_change: {
         Args: {
@@ -4385,6 +4672,7 @@ export type Database = {
           delta_minor: number
           id: string
           message: string | null
+          quoted_breakdown: Json | null
           quoted_payout_minor: number
           quoted_revenue_minor: number
           quoted_total_minor: number
@@ -4398,136 +4686,93 @@ export type Database = {
           isSetofReturn: false
         }
       }
-      set_photo_cover: { Args: { p_photo_id: string }; Returns: undefined }
-      decide_booking_request: {
-        Args: { p_booking_ref: string; p_accept: boolean; p_note?: string }
-        Returns: Json
+      resolve_dispute: {
+        Args: {
+          p_amount_minor?: number
+          p_dispute_id: string
+          p_note?: string
+          p_outcome: string
+        }
+        Returns: {
+          against: string
+          assigned_admin: string | null
+          booking_id: string
+          category: string
+          claim_minor: number
+          currency: string
+          evidence: Json
+          id: string
+          opened_at: string
+          opened_by: string | null
+          provider_dispute_id: string | null
+          reference: string
+          resolution: string | null
+          resolved_at: string | null
+          resolved_minor: number | null
+          sla_due_at: string
+          status: Database["public"]["Enums"]["dispute_status"]
+          summary: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "disputes"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      revoke_my_session: { Args: { p_session_id: string }; Returns: boolean }
+      set_account_status: {
+        Args: { p_reason?: string; p_status: string; p_user: string }
+        Returns: undefined
       }
       set_calendar_nights: {
         Args: {
-          p_unit_id: string
-          p_dates: string[]
           p_available?: boolean
-          p_nightly_minor?: number
+          p_dates: string[]
           p_min_nights?: number
+          p_nightly_minor?: number
           p_note?: string
+          p_unit_id: string
         }
         Returns: number
-      }
-      host_calendar: {
-        Args: { p_unit_id: string; p_from: string; p_to: string }
-        Returns: {
-          date: string
-          is_available: boolean
-          nightly_minor: number
-          min_nights: number
-          booked_count: number
-          total_instances: number
-          note: string | null
-        }[]
-      }
-      export_my_data: {
-        Args: Record<string, never>
-        Returns: Json
-      }
-      request_account_deletion: {
-        Args: { p_cancel?: boolean }
-        Returns: string | null
-      }
-      sign_in_methods: {
-        Args: { p_user_ids: string[] }
-        Returns: { user_id: string; providers: string[] }[]
-      }
-      my_sign_in_methods: {
-        Args: Record<string, never>
-        Returns: string[]
-      }
-      notify_user: {
-        Args: { p_user: string; p_event_key: string; p_payload: Json }
-        Returns: undefined
       }
       set_fee_rules: {
         Args: {
           p_commission_bps: number
-          p_service_fee_bps: number
           p_scope?: string
           p_scope_ref?: string
+          p_service_fee_bps: number
         }
-        Returns: Json
-      }
-      set_account_status: {
-        Args: { p_user: string; p_status: string; p_reason?: string }
-        Returns: undefined
+        Returns: {
+          created_at: string
+          created_by: string | null
+          effective_from: string
+          effective_to: string | null
+          guest_service_fee_bps: number
+          host_commission_bps: number
+          id: string
+          scope: string
+          scope_ref: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "fee_rules"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
       set_identity_status: {
-        Args: { p_user: string; p_status: string; p_reason?: string }
+        Args: { p_reason?: string; p_status: string; p_user: string }
         Returns: undefined
       }
-      upsert_amenity: {
-        Args: {
-          p_key: string
-          p_name: string
-          p_group_key: string
-          p_icon?: string
-          p_is_filterable?: boolean
-          p_is_highlight?: boolean
-          p_is_active?: boolean
-        }
-        Returns: Json
-      }
-      upsert_property_type: {
-        Args: {
-          p_key: string
-          p_name: string
-          p_category: string
-          p_description?: string
-          p_icon?: string
-          p_is_active?: boolean
-        }
-        Returns: Json
-      }
+      set_photo_cover: { Args: { p_photo_id: string }; Returns: undefined }
       set_taxonomy_active: {
-        Args: { p_kind: string; p_key: string; p_active: boolean }
+        Args: { p_active: boolean; p_key: string; p_kind: string }
         Returns: undefined
-      }
-      resolve_dispute: {
-        Args: {
-          p_dispute_id: string
-          p_outcome: string
-          p_amount_minor?: number
-          p_note?: string
-        }
-        Returns: Json
-      }
-      my_saved_cards: {
-        Args: Record<string, never>
-        Returns: {
-          authorization_code: string
-          brand: string | null
-          last4: string | null
-          bank: string | null
-          last_used_at: string | null
-        }[]
-      }
-      forget_saved_card: {
-        Args: { p_authorization_code: string }
-        Returns: number
       }
       set_user_role: {
-        Args: { p_user: string; p_role: string; p_grant?: boolean }
+        Args: { p_grant?: boolean; p_role: string; p_user: string }
         Returns: undefined
-      }
-      apply_to_host: {
-        Args: { p_about?: string; p_property_summary?: string }
-        Returns: Json
-      }
-      decide_host_application: {
-        Args: { p_application_id: string; p_approve: boolean; p_note?: string }
-        Returns: Json
-      }
-      booking_balance_due: {
-        Args: { p_booking_ref: string }
-        Returns: number
       }
       settle_booking_balance: {
         Args: {
@@ -4552,8 +4797,19 @@ export type Database = {
         }
         Returns: undefined
       }
+      share_listing: {
+        Args: { p_property_id: string; p_thread_id: string }
+        Returns: string
+      }
       show_limit: { Args: never; Returns: number }
       show_trgm: { Args: { "": string }; Returns: string[] }
+      sign_in_methods: {
+        Args: { p_user_ids: string[] }
+        Returns: {
+          providers: string[]
+          user_id: string
+        }[]
+      }
       st_3dclosestpoint: {
         Args: { geom1: unknown; geom2: unknown }
         Returns: unknown
@@ -5165,8 +5421,35 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      submit_transfer_claim: {
+        Args: {
+          p_bank_reference?: string
+          p_booking_ref: string
+          p_claimed_amount_minor: number
+          p_note?: string
+          p_proof_path: string
+          p_sender_name?: string
+        }
+        Returns: string
+      }
       sweep_rate_limits: { Args: never; Returns: number }
       unaccent: { Args: { "": string }; Returns: string }
+      unit_availability: {
+        Args: { p_check_in: string; p_check_out: string; p_unit_id: string }
+        Returns: {
+          instances_left: number
+          total_instances: number
+        }[]
+      }
+      unit_blocked_dates: {
+        Args: {
+          p_from: string
+          p_rooms?: number
+          p_to: string
+          p_unit_id: string
+        }
+        Returns: string[]
+      }
       unit_room_usage: {
         Args: { p_unit_id: string }
         Returns: {
@@ -5233,77 +5516,6 @@ export type Database = {
           isSetofReturn: false
         }
       }
-      mark_notifications_read: {
-        Args: { p_ids?: number[] | null }
-        Returns: number
-      }
-      revoke_my_session: {
-        Args: { p_session_id: string }
-        Returns: boolean
-      }
-      submit_transfer_claim: {
-        Args: {
-          p_bank_reference?: string | null
-          p_booking_ref: string
-          p_claimed_amount_minor: number
-          p_note?: string | null
-          p_proof_path: string
-          p_sender_name?: string | null
-        }
-        Returns: string
-      }
-      decide_transfer_claim: {
-        Args: { p_approve: boolean; p_claim_id: string; p_note?: string | null }
-        Returns: string
-      }
-      share_listing: {
-        Args: { p_property_id: string; p_thread_id: string }
-        Returns: string
-      }
-      is_admin_caller: {
-        Args: Record<PropertyKey, never>
-        Returns: boolean
-      }
-      refund_booking_payment: {
-        Args: {
-          p_amount_minor?: number | null
-          p_payment_id: string
-          p_provider_reference?: string | null
-          p_reason?: string | null
-        }
-        Returns: number
-      }
-      record_session_device: {
-        Args: { p_ip?: string | null; p_user_agent: string }
-        Returns: undefined
-      }
-      prune_session_devices: {
-        Args: Record<PropertyKey, never>
-        Returns: number
-      }
-      my_sessions: {
-        Args: Record<PropertyKey, never>
-        Returns: {
-          created_at: string
-          id: string
-          ip: string | null
-          device_recorded: boolean
-          is_current: boolean
-          last_seen_at: string
-          user_agent: string | null
-        }[]
-      }
-      unit_availability: {
-        Args: { p_check_in: string; p_check_out: string; p_unit_id: string }
-        Returns: {
-          instances_left: number
-          total_instances: number
-        }[]
-      }
-      unit_blocked_dates: {
-        Args: { p_unit_id: string; p_from: string; p_to: string; p_rooms?: number }
-        Returns: string[]
-      }
       update_unit: {
         Args: { p_patch: Json; p_unit_id: string }
         Returns: {
@@ -5347,6 +5559,60 @@ export type Database = {
           table_name: string
         }
         Returns: string
+      }
+      upsert_amenity: {
+        Args: {
+          p_group_key: string
+          p_icon?: string
+          p_is_active?: boolean
+          p_is_filterable?: boolean
+          p_is_highlight?: boolean
+          p_key: string
+          p_name: string
+        }
+        Returns: {
+          group_key: string
+          icon: string | null
+          id: string
+          is_active: boolean
+          is_filterable: boolean
+          is_highlight: boolean
+          key: string
+          name: string
+          sort_order: number
+        }
+        SetofOptions: {
+          from: "*"
+          to: "amenities"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      upsert_property_type: {
+        Args: {
+          p_category: string
+          p_description?: string
+          p_icon?: string
+          p_is_active?: boolean
+          p_key: string
+          p_name: string
+        }
+        Returns: {
+          category: string
+          description: string | null
+          icon: string | null
+          id: string
+          is_active: boolean
+          key: string
+          name: string
+          sort_order: number
+        }
+        SetofOptions: {
+          from: "*"
+          to: "property_types"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
     }
     Enums: {
@@ -5418,6 +5684,7 @@ export type Database = {
         | "resolved"
         | "closed"
       thread_context: "inquiry" | "booking" | "support" | "dispute"
+      transfer_claim_status: "pending" | "verified" | "rejected"
       user_role:
         | "guest"
         | "host"
@@ -5425,7 +5692,6 @@ export type Database = {
         | "admin_moderator"
         | "admin_finance"
         | "admin_super"
-      transfer_claim_status: "pending" | "verified" | "rejected"
       verification_status:
         | "unverified"
         | "pending"
@@ -5642,6 +5908,7 @@ export const Constants = {
         "closed",
       ],
       thread_context: ["inquiry", "booking", "support", "dispute"],
+      transfer_claim_status: ["pending", "verified", "rejected"],
       user_role: [
         "guest",
         "host",

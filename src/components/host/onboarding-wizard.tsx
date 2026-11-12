@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { hostProfileFactsAction, loadListingDraftAction, saveListingDraftAction } from "@/server/actions/unit";
 import { useSession } from "@/lib/auth/use-session";
 
+import { AddressAutocomplete } from "@/components/host/address-autocomplete";
 import { DraftPhotoUploader } from "@/components/host/draft-photo-uploader";
 import { LocationPicker } from "@/components/host/location-picker";
 import { RegionCitySelect } from "@/components/host/region-city-select";
@@ -849,11 +850,36 @@ function LocationStep({ draft, patch, errors }: BodyProps) {
       <Card>
         <div className="space-y-5 p-5">
           <Field label="Street address" htmlFor="addressLine1" required error={errors.addressLine1}>
-            <Input
+            {/*
+              * The autocomplete, finally attached to the form.
+              *
+              * AddressAutocomplete was written, fixed and tested, and this
+              * field was still a plain Input — so typing "Wuse" produced
+              * nothing, exactly as before, and the component it was supposed
+              * to be using was never on the page. A fix that is not wired in
+              * is not a fix.
+              *
+              * Choosing a suggestion fills the state, city, postcode and the
+              * map pin together, which is the point: those four were being
+              * typed independently and disagreeing with each other.
+              */}
+            <AddressAutocomplete
               value={v.addressLine1 ?? ""}
-              onChange={(e) => patch("location", { addressLine1: e.target.value })}
-              autoComplete="address-line1"
-              leadingIcon={<MapPin aria-hidden />}
+              countryCode={v.countryCode ?? "NG"}
+              onChange={(addressLine1) => patch("location", { addressLine1 })}
+              onResolved={(s) =>
+                patch("location", {
+                  addressLine1: s.addressLine1,
+                  // Only overwrite what the result actually knows. A partial
+                  // match must not blank a line the host typed themselves.
+                  ...(s.state ? { state: s.state } : {}),
+                  ...(s.city ? { city: s.city } : {}),
+                  ...(s.postalCode ? { postalCode: s.postalCode } : {}),
+                  ...(s.countryCode ? { countryCode: s.countryCode } : {}),
+                  lat: s.lat,
+                  lng: s.lng,
+                })
+              }
             />
           </Field>
 
@@ -1109,12 +1135,55 @@ function CapacityStep({ draft, patch, errors }: BodyProps) {
 
 function AmenitiesStep({ draft, patch, errors }: BodyProps) {
   const selected = new Set(draft.amenities?.amenities ?? []);
+  const custom = draft.amenities?.custom ?? [];
+  const [typed, setTyped] = React.useState("");
 
   function toggle(key: string) {
     const next = new Set(selected);
     if (next.has(key)) next.delete(key);
     else next.add(key);
     patch("amenities", { amenities: [...next] });
+  }
+
+  /**
+   * Select or clear a whole group at once.
+   *
+   * A hotel with forty rooms genuinely has most of a group, and tapping
+   * fourteen chips to say so is the kind of work that makes people stop
+   * halfway and leave the rest blank — which then reads to a guest as "this
+   * place has no bathroom amenities".
+   *
+   * One button that flips meaning once the group is full, so the same control
+   * undoes an over-eager tap. It never touches another group.
+   */
+  function toggleGroup(keys: string[], allOn: boolean) {
+    const next = new Set(selected);
+    for (const key of keys) {
+      if (allOn) next.delete(key);
+      else next.add(key);
+    }
+    patch("amenities", { amenities: [...next] });
+  }
+
+  function addCustom() {
+    const label = typed.trim().replace(/\s+/g, " ");
+    if (label.length < 2) return;
+
+    // Already offered, or already added — say so rather than duplicating it.
+    const existing = AMENITIES.find((a) => a.label.toLowerCase() === label.toLowerCase());
+    if (existing) {
+      toggle(existing.key);
+      setTyped("");
+      toast.info(`"${existing.label}" is on the list — selected it for you`);
+      return;
+    }
+    if (custom.some((c) => c.toLowerCase() === label.toLowerCase())) {
+      setTyped("");
+      return;
+    }
+
+    patch("amenities", { custom: [...custom, label.slice(0, 60)] });
+    setTyped("");
   }
 
   return (
@@ -1136,10 +1205,21 @@ function AmenitiesStep({ draft, patch, errors }: BodyProps) {
         {AMENITY_GROUPS.map((group) => {
           const items = AMENITIES.filter((a) => a.group === group.key);
           if (!items.length) return null;
+          const keys = items.map((a) => a.key);
+          const allOn = keys.every((k) => selected.has(k));
           return (
             <Card key={group.key}>
               <div className="p-5">
-                <h2 className="mb-3 text-h3">{group.label}</h2>
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <h2 className="text-h3">{group.label}</h2>
+                  <button
+                    type="button"
+                    onClick={() => toggleGroup(keys, allOn)}
+                    className="shrink-0 rounded-md px-2 py-1 text-body-sm font-medium text-brand underline-offset-2 hover:underline"
+                  >
+                    {allOn ? "Clear all" : "Select all"}
+                  </button>
+                </div>
                 <div className="flex flex-wrap gap-2">
                   {items.map((a) => (
                     <button
@@ -1163,6 +1243,66 @@ function AmenitiesStep({ draft, patch, errors }: BodyProps) {
             </Card>
           );
         })}
+
+        {/*
+          * Anything the curated list has no word for.
+          *
+          * These are kept apart from the taxonomy on purpose: search filters
+          * on the curated keys, and letting every host write into that list
+          * would fill the filters with one-off spellings of the same few
+          * things. A custom amenity shows on the listing and nowhere else.
+          */}
+        <Card>
+          <div className="p-5">
+            <h2 className="text-h3">Something else?</h2>
+            <p className="mt-1 mb-3 text-body-sm text-fg-muted">
+              Add anything real that is missing above — a borehole, a prayer room, parking for a
+              trailer. Guests see these on your listing.
+            </p>
+
+            <div className="flex gap-2">
+              <Input
+                value={typed}
+                maxLength={60}
+                placeholder="e.g. Borehole water"
+                onChange={(e) => setTyped(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    // Otherwise Enter submits the step and the word is lost.
+                    e.preventDefault();
+                    addCustom();
+                  }
+                }}
+              />
+              <Button type="button" variant="secondary" onClick={addCustom} disabled={typed.trim().length < 2}>
+                Add
+              </Button>
+            </div>
+
+            {custom.length > 0 && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                {custom.map((label) => (
+                  <span
+                    key={label}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-brand bg-brand px-3.5 py-2 text-body-sm font-medium text-brand-fg"
+                  >
+                    {label}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        patch("amenities", { custom: custom.filter((c) => c !== label) })
+                      }
+                      aria-label={`Remove ${label}`}
+                      className="-mr-1 rounded-full p-0.5 hover:bg-black/15"
+                    >
+                      <Trash2 className="size-3.5" aria-hidden />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        </Card>
       </div>
     </>
   );

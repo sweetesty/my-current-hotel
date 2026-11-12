@@ -175,6 +175,8 @@ export type Property = {
   photos: Photo[];
   units: Unit[];
   amenityKeys: string[];
+  /** Free-text amenities the curated taxonomy has no key for. */
+  customAmenities?: string[];
   houseRules: { pets: boolean; smoking: boolean; parties: boolean; quietHoursFrom?: string; quietHoursTo?: string };
 
   ratingAvg: number;
