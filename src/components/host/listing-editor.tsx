@@ -113,8 +113,19 @@ export function ListingEditor({ property }: { property: Property }) {
         addressLine1: form.addressLine1,
         city: form.city,
         postalCode: form.postalCode,
-        lat: form.lat,
-        lng: form.lng,
+        /**
+         * Coordinates only when the host actually set them.
+         *
+         * property.lat/lng are a PLACEHOLDER — toProperty() returns 0,0
+         * because a property read never carries the real point. This form
+         * seeded from that and sent 0,0 on every save, which overwrote the
+         * pin guests navigate to. Editing a title wiped the location.
+         *
+         * Omitting the keys leaves the stored point untouched; 0,0 is also
+         * refused in the database now (0091), but the right fix is not to
+         * send it.
+         */
+        ...(form.lat && form.lng ? { lat: form.lat, lng: form.lng } : {}),
       },
       propertyType: form.propertyType,
       bookingMode: form.bookingMode,

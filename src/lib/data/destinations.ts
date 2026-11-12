@@ -197,5 +197,34 @@ export function resolvePlace(place: string | undefined) {
   const country = destinations.find((d) => d.country.toLowerCase() === q);
   if (country) return { kind: "country" as const, value: country.country, destination: null };
 
+  /**
+   * "Lagos, Nigeria" — the form the suggestion list actually shows.
+   *
+   * The destination field used to chop the country off before storing it
+   * (`label.split(",")[0]`) precisely so the exact-city match above would
+   * hit. That worked and read badly: a guest picked "Lagos, Nigeria" from
+   * the list and the box they had just clicked said only "Lagos", as though
+   * their choice had been partly discarded.
+   *
+   * Teaching the resolver the fuller form is the better half of that trade.
+   * It also makes a pasted or shared URL carrying "lagos, nigeria" resolve
+   * to the city rather than falling through to a loose text match.
+   */
+  const [cityPart, countryPart] = q.split(",").map((part) => part.trim());
+
+  if (cityPart && countryPart) {
+    const both = destinations.find(
+      (d) => d.city.toLowerCase() === cityPart && d.country.toLowerCase() === countryPart,
+    );
+    if (both) return { kind: "city" as const, value: both.city, destination: both };
+  }
+
+  // A city named with something else after the comma — a region, say. The
+  // city is the part that narrows the search, so it still counts.
+  if (cityPart) {
+    const cityOnly = destinations.find((d) => d.city.toLowerCase() === cityPart);
+    if (cityOnly) return { kind: "city" as const, value: cityOnly.city, destination: cityOnly };
+  }
+
   return { kind: "free" as const, value: place, destination: null };
 }

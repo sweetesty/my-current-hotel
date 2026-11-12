@@ -234,7 +234,16 @@ function AccountMenu({ overlay, session }: { overlay: boolean; session: ClientSe
           )}
           aria-label="Account menu"
         >
-          <Menu className="size-4" aria-hidden />
+          {/*
+            * Hidden on small screens.
+            *
+            * The mobile nav button sits directly beside this one and is also
+            * a hamburger, so a phone showed two identical icons a few pixels
+            * apart opening different menus. On desktop there is no mobile
+            * button, so the bars still do their job of marking this as a menu
+            * rather than a bare avatar.
+            */}
+          <Menu className="hidden size-4 md:block" aria-hidden />
           <span className="relative flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand text-caption font-semibold text-brand-fg">
             {user.avatarUrl ? (
               <SafeImage

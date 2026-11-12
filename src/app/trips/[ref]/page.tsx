@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import type { Metadata } from "next";
 import {
-  CalendarX2, Car, Clock, Download, KeyRound, Lock, MapPin, MessageSquare,
+  CalendarX2, Car, Clock, KeyRound, Lock, MapPin, MessageSquare,
   Phone, Receipt, ShieldCheck, Star, Users, Wifi,
 } from "lucide-react";
 
@@ -18,11 +18,12 @@ import { SafeImage } from "@/components/ui/safe-image";
 import { CompletePayment } from "@/components/trips/complete-payment";
 import { bankTransferConfigured, getBankDetails } from "@/lib/bank-details";
 import { getPendingClaimForBooking } from "@/server/queries/transfers";
+import { AddressActions } from "@/components/trips/address-actions";
 import { ChangeStatus } from "@/components/trips/change-status";
 import { getChangeRequests } from "@/server/queries/change-requests";
 import { getBalanceDue } from "@/server/queries/balance";
 import { getBookingByRef } from "@/server/queries/bookings";
-import { getPropertyById } from "@/server/queries/properties";
+import { exactLocation, getPropertyById } from "@/server/queries/properties";
 import { CANCELLATION_POLICIES } from "@/lib/data/taxonomy";
 import { getPublicProfile, requireMyProfile } from "@/server/queries/profiles";
 import { formatDate, formatDateRange, formatMoney, formatTimeOfDay, parseDate } from "@/lib/format";
@@ -181,6 +182,25 @@ export default async function TripDetailPage({ params }: Props) {
    * outcome, because "declined" is just as much an answer somebody is waiting
    * for as "accepted".
    */
+  /**
+   * The host's actual pin, which a property read never carries.
+   *
+   * Returns null unless this caller has a confirmed booking — the database
+   * decides that, not this page.
+   */
+  const pin = accessUnlocked ? await exactLocation(property.id) : null;
+
+  /** The address as one string, for display, copying and navigation alike. */
+  const fullAddress = [
+    property.addressLine1,
+    property.neighbourhood,
+    property.city,
+    property.postalCode,
+    property.country,
+  ]
+    .filter(Boolean)
+    .join(", ");
+
   const changeRequests = await getChangeRequests();
   const latestChange =
     changeRequests.find((r) => r.bookingRef === booking.ref) ?? null;
@@ -403,10 +423,14 @@ export default async function TripDetailPage({ params }: Props) {
                     <MapPin className="mt-0.5 size-4.5 shrink-0 text-fg-muted" aria-hidden />
                     <div>
                       <p className="text-body font-medium text-fg">Address</p>
-                      <p className="text-body-sm text-fg-muted">
-                        {property.addressLine1}, {property.neighbourhood}, {property.city}
-                        {property.postalCode && `, ${property.postalCode}`}, {property.country}
-                      </p>
+                      <p className="text-body-sm text-fg-muted">{fullAddress}</p>
+                      {/* Plain text until now: a guest outside an airport had
+                          to retype it into another app by hand. */}
+                      <AddressActions
+                        address={fullAddress}
+                        lat={pin?.lat}
+                        lng={pin?.lng}
+                      />
                     </div>
                   </li>
                   <li className="flex gap-3">

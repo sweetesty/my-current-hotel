@@ -7,6 +7,7 @@ import { BookingStatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { SafeImage } from "@/components/ui/safe-image";
+import { cancellationReasonLabel } from "@/lib/cancellation-reasons";
 import { CANCELLATION_POLICIES } from "@/lib/data/taxonomy";
 import type { Booking } from "@/lib/data/types";
 import { formatDate, formatDateRange, formatMoney, parseDate } from "@/lib/format";
@@ -47,6 +48,16 @@ export function TripCard({ booking }: { booking: Booking }) {
   const isStaying = booking.status === "in_stay";
   const isPast = ["completed", "no_show"].includes(booking.status);
   const isCancelled = booking.status.startsWith("cancelled") || booking.status === "expired" || booking.status === "declined";
+
+  /**
+   * Did money actually move?
+   *
+   * A booking cancelled from a hold was never charged, so calling its total
+   * "paid" is a statement about somebody's money that is simply untrue.
+   */
+  const wasCharged = ["succeeded", "partially_refunded", "refunded", "disputed"].includes(
+    booking.paymentStatus,
+  );
 
   /** Access details unlock 48 hours out — mirrors the server-side gate on exact location. */
   const accessUnlocked = isStaying || (isUpcoming && until <= 2);
@@ -95,10 +106,26 @@ export function TripCard({ booking }: { booking: Booking }) {
               <span className="block text-body font-semibold text-fg tnum">
                 {formatMoney(booking.totalMinor, booking.currency)}
               </span>
+              {/*
+                * What the money actually did.
+                *
+                * This said "total paid" for anything not refunded — including
+                * bookings that were never paid for at all. A cancelled trip
+                * that had only ever been a hold announced "GH₵77,544 total
+                * paid", which is the worst kind of wrong on somebody's own
+                * money: confidently stated and completely false.
+                *
+                * The trip DETAIL page already made this distinction; the card
+                * never did, and the card is what people look at.
+                */}
               <span className="block text-body-sm text-fg-muted">
-                {isCancelled && booking.refundMinor
+                {booking.refundMinor
                   ? `${formatMoney(booking.refundMinor, booking.currency)} refunded`
-                  : "total paid"}
+                  : wasCharged
+                    ? "total paid"
+                    : isCancelled
+                      ? "never charged"
+                      : "total"}
               </span>
             </p>
           </div>
@@ -145,7 +172,7 @@ export function TripCard({ booking }: { booking: Booking }) {
           {isCancelled && booking.cancellationReason && (
             <p className="mt-4 flex items-start gap-2 rounded-lg bg-bg-muted px-3 py-2 text-body-sm text-fg-muted">
               <CalendarX2 className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-              {booking.cancellationReason}
+              {cancellationReasonLabel(booking.cancellationReason)}
             </p>
           )}
 

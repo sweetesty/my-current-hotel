@@ -5264,7 +5264,7 @@ export type Database = {
         }[]
       }
       unit_blocked_dates: {
-        Args: { p_from: string; p_to: string; p_unit_id: string }
+        Args: { p_unit_id: string; p_from: string; p_to: string; p_rooms?: number }
         Returns: string[]
       }
       update_unit: {

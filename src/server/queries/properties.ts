@@ -446,3 +446,36 @@ export async function getPublishedPropertySlugs(): Promise<{ slug: string }[]> {
   }
   return (data ?? []).map((row) => ({ slug: row.slug as string }));
 }
+
+/**
+ * The exact pin, for somebody who has actually booked.
+ *
+ * get_exact_location() checks for a confirmed booking itself and returns
+ * nothing otherwise, so this is safe to call from any page — the gate is in
+ * the database, not in whoever remembered to check.
+ *
+ * Needed because toProperty() returns lat/lng as 0, deliberately: a property
+ * read never carries precise coordinates. The trip page was therefore
+ * offering "Directions" from a point in the Gulf of Guinea, or falling back
+ * to geocoding a street name, which in Abuja can land a driver in the wrong
+ * district entirely.
+ */
+export const exactLocation = cache(
+  async (
+    propertyId: string,
+  ): Promise<{ lat: number; lng: number; address: string } | null> => {
+    const supabase = await createClient();
+
+    const { data, error } = await supabase
+      .rpc("get_exact_location", { p_property: propertyId })
+      .maybeSingle<{ lat: number; lng: number; address: string }>();
+
+    if (error) {
+      // Expected when the caller has no confirmed booking; the caller shows
+      // the written address instead.
+      return null;
+    }
+
+    return data ?? null;
+  },
+);

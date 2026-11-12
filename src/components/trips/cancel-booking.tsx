@@ -15,15 +15,10 @@ import type { Booking, Property } from "@/lib/data/types";
 import { formatDate, formatDateRange, formatMoney } from "@/lib/format";
 import type { RefundPreview } from "@/lib/pricing";
 import { cancelBookingAction } from "@/server/actions/cancellation";
+import { CANCELLATION_REASONS } from "@/lib/cancellation-reasons";
 
-const REASONS = [
-  { key: "plans_changed", label: "My plans changed", detail: "Dates no longer work, trip postponed or cancelled." },
-  { key: "found_alternative", label: "I found somewhere else", detail: "Helps us understand what we're missing." },
-  { key: "price", label: "The total was more than I expected", detail: "Tell us which part — it's useful." },
-  { key: "host_unresponsive", label: "The host hasn't replied", detail: "We follow this up with the host." },
-  { key: "property_concern", label: "I'm concerned about the property", detail: "Flags the listing for review by our team." },
-  { key: "other", label: "Something else", detail: "" },
-];
+// Shared with every screen that displays a reason — see the note there.
+const REASONS = CANCELLATION_REASONS;
 
 export function CancelBooking({
   booking,

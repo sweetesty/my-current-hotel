@@ -57,6 +57,16 @@ export function DestinationInput({
   const [open, setOpen] = React.useState(false);
   const [activeIndex, setActiveIndex] = React.useState(-1);
   const rootRef = React.useRef<HTMLDivElement>(null);
+  /**
+   * The panel lives in a PORTAL, so it is not a DOM descendant of rootRef.
+   *
+   * Without its own ref the outside-click check below treats every press on
+   * a suggestion as a press outside, closes the panel on pointerdown, and
+   * the click never lands on the button that was there a moment ago. On a
+   * mouse this is occasionally survivable; on touch it never is, which is
+   * why tapping a destination did nothing at all on a phone.
+   */
+  const panelRef = React.useRef<HTMLDivElement>(null);
   const inputRef = React.useRef<HTMLInputElement>(null);
 
   const suggestions = React.useMemo(() => suggestDestinations(value), [value]);
@@ -69,7 +79,10 @@ export function DestinationInput({
   React.useEffect(() => {
     if (!open) return;
     const onPointerDown = (e: PointerEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+      const target = e.target as Node;
+      const insideField = rootRef.current?.contains(target);
+      const insidePanel = panelRef.current?.contains(target);
+      if (!insideField && !insidePanel) setOpen(false);
     };
     document.addEventListener("pointerdown", onPointerDown);
     return () => document.removeEventListener("pointerdown", onPointerDown);
@@ -159,7 +172,16 @@ export function DestinationInput({
   }
 
   function commit(s: Suggestion) {
-    onChange(s.kind === "property" ? s.label : s.label.split(",")[0]!.trim());
+    /**
+     * The whole label, as shown.
+     *
+     * This stored only the part before the comma, so choosing
+     * "Lagos, Nigeria" left "Lagos" in the box — the country silently
+     * dropped from the thing the guest had just picked. It was done to make
+     * resolvePlace find the city; that function now understands the fuller
+     * form, so the display and the search agree.
+     */
+    onChange(s.label);
     onSelect?.(s);
     setOpen(false);
     inputRef.current?.blur();
@@ -296,6 +318,7 @@ export function DestinationInput({
          * effect above is for.
          */
         <div
+          ref={panelRef}
           className={cn(
             "fixed z-[100] overflow-y-auto overscroll-contain rounded-xl border border-border",
             "bg-surface-overlay shadow-e4 animate-scale-in",

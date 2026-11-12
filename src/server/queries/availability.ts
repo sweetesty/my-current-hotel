@@ -82,13 +82,17 @@ export const getUnitAvailability = cache(
  * browser's timezone and could shade the wrong night.
  */
 export const getUnitBlockedDates = cache(
-  async (unitId: string, from: string, to: string): Promise<string[]> => {
+  async (unitId: string, from: string, to: string, rooms = 1): Promise<string[]> => {
     const supabase = await createClient();
 
     const { data, error } = await supabase.rpc("unit_blocked_dates", {
       p_unit_id: unitId,
       p_from: from,
       p_to: to,
+      // How many rooms this guest wants. A night with one room left is not
+      // available to a party needing three, and showing it as free means a
+      // refusal at checkout after they have chosen everything.
+      p_rooms: rooms,
     });
 
     if (error) {
