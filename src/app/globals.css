@@ -421,6 +421,30 @@
   .tnum {
     font-variant-numeric: tabular-nums;
   }
+
+  /**
+   * Form controls are 16px on touch devices. This is not a design choice.
+   *
+   * iOS Safari zooms the page in when you focus an input whose font-size is
+   * below 16px — and it does NOT zoom back out when the field loses focus.
+   * Our controls use .text-body, which is 15px. So tapping the search box on
+   * a phone magnified the whole site and left it that way: every page after
+   * it looked broken and had to be pinched out by hand. It reads as "the
+   * site is not responsive", which is exactly how it was reported.
+   *
+   * 15px against 16px is invisible; a page stuck at 1.3× zoom is not.
+   *
+   * Scoped to `pointer: coarse` rather than a width breakpoint, because the
+   * behaviour belongs to touch input, not to screen size — a small desktop
+   * window has no such problem and keeps the intended type scale.
+   */
+  @media (pointer: coarse) {
+    input:not([type="checkbox"]):not([type="radio"]),
+    select,
+    textarea {
+      font-size: 16px;
+    }
+  }
 }
 
 /* ============================================================================

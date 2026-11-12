@@ -227,7 +227,17 @@ function AccountMenu({ overlay, session }: { overlay: boolean; session: ClientSe
       <DropdownMenu.Trigger asChild>
         <button
           className={cn(
-            "ml-1 flex items-center gap-2 rounded-full border p-1 pl-2.5 transition-colors",
+            /**
+             * Hidden below md. On a phone the hamburger beside it opens a
+             * DIFFERENT menu with different entries — two menus, overlapping
+             * but not matching, inches apart. Whichever one you opened, you
+             * could not be sure you had seen everything.
+             *
+             * The hamburger wins on mobile because it also carries Search
+             * stays and Car rentals, which the account dropdown never had.
+             * Sign out is added to it below so nothing is lost.
+             */
+            "ml-1 hidden items-center gap-2 rounded-full border p-1 pl-2.5 transition-colors md:flex",
             overlay
               ? "border-white/30 text-white hover:bg-white/15"
               : "border-border text-fg hover:border-border-strong hover:shadow-e1",
@@ -384,6 +394,23 @@ function ThemeMenu({ overlay }: { overlay: boolean }) {
   );
 }
 
+/** The same action as the desktop menu item, as a plain button. */
+function MobileSignOut() {
+  const [pending, startTransition] = React.useTransition();
+
+  return (
+    <button
+      type="button"
+      disabled={pending}
+      onClick={() => startTransition(async () => { await signOutAction(); })}
+      className="mt-2 flex min-h-12 w-full items-center gap-3 border-t border-border-subtle text-body text-danger-fg"
+    >
+      <LogOut className="size-4" aria-hidden />
+      {pending ? "Signing out…" : "Sign out"}
+    </button>
+  );
+}
+
 function MobileNav({ session }: { session: ClientSession | null }) {
   const signedIn = Boolean(session);
   const links = [
@@ -429,7 +456,16 @@ function MobileNav({ session }: { session: ClientSession | null }) {
           </li>
         ))}
       </ul>
-      {!signedIn && (
+      {signedIn ? (
+        /**
+         * Sign out lives here now.
+         *
+         * It was only in the account dropdown, which is desktop-only as of
+         * this change — so without it a phone would have no way to sign out
+         * at all.
+         */
+        <MobileSignOut />
+      ) : (
         <div className="mt-4 flex gap-2">
           <Button variant="secondary" block asChild><Link href="/sign-in">Sign in</Link></Button>
           <Button block asChild><Link href="/sign-up">Register</Link></Button>

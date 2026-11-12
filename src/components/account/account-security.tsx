@@ -66,10 +66,18 @@ const PasswordSchema = z
 export function AccountSecurity({
   user,
   sessions,
+  mfaRequiredFor,
 }: {
   user: User;
   /** Resolved on the server — see getMySessions and 0044. */
   sessions: ActiveSession[];
+  /**
+   * Set when requireAdmin() sent them here to enrol a second factor.
+   *
+   * Without it the redirect is indistinguishable from a broken link: you tap
+   * "Admin console" and get "Login and security" with no explanation.
+   */
+  mfaRequiredFor?: "admin";
 }) {
 
   const [form, setForm] = React.useState({ next: "", confirm: "" });
@@ -149,6 +157,18 @@ export function AccountSecurity({
       subtitle="Your password, second factor and active sessions."
     >
       <div className="space-y-5">
+        {mfaRequiredFor === "admin" && (
+          <Alert
+            tone="warning"
+            icon={ShieldCheck}
+            title="Set up two-factor authentication to open the admin console"
+          >
+            An admin account can refund money, suspend people and change what the platform
+            charges, so it needs a second factor. Enrol below and the admin console opens
+            normally — you were sent here rather than to a refusal because this is something
+            you can fix in about a minute.
+          </Alert>
+        )}
         {/* -------------------------------------------------------- password */}
         <Card>
           <CardHeader
