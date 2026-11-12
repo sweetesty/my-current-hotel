@@ -28,15 +28,28 @@ export const maxDuration = 60;
  * measure response timing. Same reasoning as the Paystack webhook.
  */
 function authorized(request: NextRequest): boolean {
-  const secret = process.env.CRON_SECRET;
+  /**
+   * The service-role key, NOT a CRON_SECRET.
+   *
+   * A dedicated cron secret meant a new environment variable that somebody
+   * had to generate, paste into the host and keep in step with the database
+   * — exactly the by-hand setup this was supposed to stop needing, and it
+   * was asked for twice not to come back.
+   *
+   * The caller is Postgres, scheduled by pg_cron. It already holds a
+   * credential this app already knows: the service-role key. Reusing it adds
+   * no new secret, nothing to configure and nothing to rotate separately,
+   * and it is strictly stronger than a hand-made string — anyone holding it
+   * could reach the database directly anyway, so it grants nothing extra.
+   */
+  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
   /**
-   * No secret configured: allowed in development, refused in production.
+   * No key configured: allowed in development, refused in production.
    *
    * The dispatcher sends email to real addresses, so an unauthenticated
    * endpoint in production is an open relay — someone could drain and
-   * re-trigger the queue at will. In development it is a convenience, and
-   * notifications no longer depend on it either way.
+   * re-trigger the queue at will.
    */
   if (!secret) return process.env.NODE_ENV !== "production";
 
