@@ -21,6 +21,14 @@ export const metadata: Metadata = {
 };
 
 /**
+ * Never served from a cache.
+ *
+ * This is a work queue. A stale copy means an admin looks at it, sees
+ * nothing, and closes the tab while somebody waits.
+ */
+export const dynamic = "force-dynamic";
+
+/**
  * Identity verification queue.
  *
  * Ordered by how long the applicant has been waiting rather than by name — a
@@ -32,8 +40,20 @@ export default async function HostVerificationPage() {
 
   const [users, allProperties] = await Promise.all([getAllUsers(500), getAllProperties(500)]);
 
+  /**
+   * Everyone waiting on a decision — applicants included.
+   *
+   * This required the host role, which made sense while hosting was granted
+   * on request and the only people with documents on file were already
+   * hosts. Under the application flow it hides exactly the people the queue
+   * exists for: somebody who has uploaded their ID and is waiting to be
+   * allowed to host has no host role yet, by definition.
+   *
+   * It was also why the sidebar said 3 and the page showed 2. The badge was
+   * right; the list was dropping an applicant.
+   */
   const pending = users
-    .filter((u) => u.roles.includes("host") && u.identityStatus === "pending")
+    .filter((u) => u.identityStatus === "pending")
     .sort((a, b) => a.memberSince.localeCompare(b.memberSince));
 
   const needsAttention = users.filter(
@@ -47,7 +67,7 @@ export default async function HostVerificationPage() {
       user={admin}
       role="admin"
       tabs={adminTabs()}
-      groups={adminNav()}
+      groups={await adminNav()}
       title="Host verification"
       subtitle={`${pending.length} awaiting review · ${verified.length} verified`}
     >

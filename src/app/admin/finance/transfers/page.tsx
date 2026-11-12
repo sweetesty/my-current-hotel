@@ -55,7 +55,7 @@ export default async function TransferReviewPage() {
       user={admin}
       role="admin"
       tabs={adminTabs()}
-      groups={adminNav()}
+      groups={await adminNav()}
       title="Bank transfers"
       subtitle={
         pending.length > 0

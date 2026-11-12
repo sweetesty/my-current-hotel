@@ -64,7 +64,7 @@ export default async function AdminDisputesPage() {
       user={admin}
       role="admin"
       tabs={adminTabs()}
-      groups={adminNav()}
+      groups={await adminNav()}
       title="Disputes"
       subtitle="Damage claims, misrepresentation reports and chargebacks."
       backHref="/admin/finance"

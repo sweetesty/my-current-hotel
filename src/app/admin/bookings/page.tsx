@@ -105,7 +105,7 @@ export default async function AdminBookingsPage({ searchParams }: Props) {
       user={admin}
       role="admin"
       tabs={adminTabs()}
-      groups={adminNav()}
+      groups={await adminNav()}
       title="Bookings"
       subtitle={`${bookings.length} reservations across the platform`}
     >

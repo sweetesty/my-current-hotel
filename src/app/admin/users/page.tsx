@@ -90,7 +90,7 @@ export default async function AdminUsersPage({ searchParams }: Props) {
       user={admin}
       role="admin"
       tabs={adminTabs()}
-      groups={adminNav()}
+      groups={await adminNav()}
       title="Users"
       subtitle={`${users.length} accounts · ${users.filter((u) => u.roles.includes("host")).length} hosts`}
     >

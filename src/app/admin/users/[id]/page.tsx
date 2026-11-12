@@ -5,7 +5,7 @@ import {
   ArrowLeft, Ban, CalendarDays, Home, Mail, MapPin, Phone, Star,
 } from "lucide-react";
 
-import { AccountStatusButton, IdentityDecision } from "@/components/admin/user-actions";
+import { AccountStatusButton, DeleteAccountButton, IdentityDecision } from "@/components/admin/user-actions";
 import { RoleManager } from "@/components/admin/role-manager";
 import { getUserContact } from "@/server/queries/admin";
 import { countryName } from "@/lib/countries";
@@ -98,7 +98,7 @@ export default async function AdminUserDetailPage({ params }: Props) {
       user={admin}
       role="admin"
       tabs={adminTabs()}
-      groups={adminNav()}
+      groups={await adminNav()}
       title={user.displayName}
       subtitle={contact.email ?? user.displayName}
     >
@@ -189,6 +189,18 @@ export default async function AdminUserDetailPage({ params }: Props) {
               <Button variant="ghost" size="sm" asChild>
                 <Link href={`/messages?user=${user.id}`}>Message</Link>
               </Button>
+              {/*
+                * contact.email, not user.email.
+                *
+                * getPublicProfile reads the public view, which has no email
+                * column and returns "" — so this button was gated on an empty
+                * string and never rendered at all. The real address comes
+                * from the admin-gated lookup, which is also the one the
+                * delete confirmation has to match.
+                */}
+              {contact.email && (
+                <DeleteAccountButton userId={user.id} email={contact.email} />
+              )}
             </div>
           </div>
         </Card>

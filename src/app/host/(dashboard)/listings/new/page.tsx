@@ -105,6 +105,19 @@ export default async function NewListingPage() {
           consent: true,
         }
       : { documentCountry: "NG" },
+    /**
+     * A bank account we already hold counts as done.
+     *
+     * Identity had an escape for this and payout did not, so the step could
+     * never report complete for a returning host — and "start at the first
+     * unfinished step" then walked them back through About you every time.
+     * That is the "it starts the onboarding again from my name" complaint:
+     * not the person steps failing to prefill, but one later step that could
+     * never be satisfied dragging the whole wizard back to the beginning.
+     */
+    payout: facts?.hasPayoutAccount
+      ? { method: "bank_transfer", currency: "NGN", alreadyOnFile: true }
+      : { method: "bank_transfer", currency: "NGN" },
   };
 
   const already = completedSteps(prefilled);

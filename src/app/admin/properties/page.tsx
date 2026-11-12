@@ -74,7 +74,7 @@ export default async function AdminPropertiesPage({ searchParams }: Props) {
       user={admin}
       role="admin"
       tabs={adminTabs()}
-      groups={adminNav()}
+      groups={await adminNav()}
       title="All properties"
       subtitle={`${properties.length} listings · ${properties.filter((p) => p.status === "published").length} published`}
     >

@@ -45,7 +45,7 @@ export default async function AdminPropertyTypesPage() {
       user={admin}
       role="admin"
       tabs={adminTabs()}
-      groups={adminNav()}
+      groups={await adminNav()}
       title="Property types"
       subtitle={`${PROPERTY_TYPES.length} types across ${PROPERTY_CATEGORIES.length} categories`}
       actions={

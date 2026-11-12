@@ -103,7 +103,7 @@ export default async function AdminCountriesPage() {
       user={admin}
       role="admin"
       tabs={adminTabs()}
-      groups={adminNav()}
+      groups={await adminNav()}
       title="Markets"
       subtitle={`${markets.length} countr${markets.length === 1 ? "y" : "ies"} with live supply`}
     >

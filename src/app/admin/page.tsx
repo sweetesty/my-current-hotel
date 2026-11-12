@@ -125,7 +125,7 @@ export default async function AdminOverviewPage() {
       user={admin}
       role="admin"
       tabs={adminTabs()}
-      groups={adminNav()}
+      groups={await adminNav()}
       title="Platform operations"
       subtitle="Queue depth, money movement and anything past its SLA."
       actions={

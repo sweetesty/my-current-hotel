@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { getSession } from "@/lib/auth/session";
 import { savePayoutAccountAction } from "@/server/actions/payout-account";
+import { saveListingDraftAction } from "@/server/actions/unit";
 import { rateLimit } from "@/lib/rate-limit";
 import { createClient } from "@/lib/supabase/server";
 import { DraftSchema, type Draft } from "@/lib/onboarding";
@@ -135,6 +136,30 @@ export async function submitListingAction(draft: Draft): Promise<SubmitListingRe
         ok: false,
         error:
           "We could not send your application to host. Your answers are saved — please try again in a moment.",
+      };
+    }
+
+    /**
+     * Keep the draft on the SERVER before promising it is kept.
+     *
+     * The message below says everything they entered is saved. That was not
+     * true: the wizard only writes to the server on Save & exit, so somebody
+     * who filled in twelve steps and pressed Submit had their work in
+     * localStorage and nowhere else — one cleared cache, one different
+     * phone, and it was gone. listing_drafts was empty while the screen said
+     * otherwise.
+     *
+     * Saying something reassuring is not the same as making it true.
+     */
+    const saved = await saveListingDraftAction(parsed.data, "review");
+
+    if (!saved.ok) {
+      console.error("submitListingAction / draft:", saved.error);
+      return {
+        ok: false,
+        applied: true,
+        error:
+          "Your application to host is with us. We could not save this listing to your account though — keep this tab open, or press Save & exit, until an admin approves you.",
       };
     }
 

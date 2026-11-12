@@ -46,7 +46,7 @@ export default async function ReconcilePage() {
       user={admin}
       role="admin"
       tabs={adminTabs()}
-      groups={adminNav()}
+      groups={await adminNav()}
       title="Payment reconciliation"
       subtitle="Payments the provider confirms that we have not settled"
       backHref="/admin/finance"

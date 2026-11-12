@@ -145,7 +145,7 @@ export default async function AdminAnalyticsPage() {
       user={admin}
       role="admin"
       tabs={adminTabs()}
-      groups={adminNav()}
+      groups={await adminNav()}
       title="Analytics"
       subtitle="Everything below is computed from booking rows — no figure here is hard-coded."
     >

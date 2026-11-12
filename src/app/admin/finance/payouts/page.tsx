@@ -68,7 +68,7 @@ export default async function AdminPayoutsPage({ searchParams }: Props) {
       user={admin}
       role="admin"
       tabs={adminTabs()}
-      groups={adminNav()}
+      groups={await adminNav()}
       title="Payouts"
       subtitle={`${payouts.length} payout runs · ${formatMoney(sum("scheduled"), "NGN")} scheduled`}
     >

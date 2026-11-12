@@ -53,7 +53,7 @@ export default async function AdminBookingDetailPage({ params }: Props) {
       user={admin}
       role="admin"
       tabs={adminTabs()}
-      groups={adminNav()}
+      groups={await adminNav()}
       title={booking.ref}
       subtitle={property?.title ?? "Unknown property"}
     >

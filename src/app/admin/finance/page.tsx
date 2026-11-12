@@ -54,7 +54,7 @@ export default async function AdminFinancePage() {
       user={admin}
       role="admin"
       tabs={adminTabs()}
-      groups={adminNav()}
+      groups={await adminNav()}
       title="Payment monitoring"
       subtitle="Money in, money out, and anything stuck in between."
       actions={

@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { UserCheck } from "lucide-react";
 
 import { HostApplicationReview } from "@/components/admin/host-application-review";
 import { adminNav } from "@/components/layout/admin-nav";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { adminTabs } from "@/components/layout/mobile-tabs";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
 import { formatDate } from "@/lib/format";
@@ -47,15 +50,26 @@ export default async function AdminHostApplicationsPage() {
   // no business carrying profile columns.
   const ids = [...new Set(applications.map((a) => a.user_id as string))];
   const names = new Map<string, string>();
+  /**
+   * Where their identity review stands.
+   *
+   * The decision this page asks for is "may this person host", and the
+   * evidence for it is their documents — which live on a different screen.
+   * Without this an admin approves a name and a sentence, which is not a
+   * verification, and the two queues drift apart: somebody approved here
+   * with no documents filed is approved on nothing at all.
+   */
+  const identity = new Map<string, string>();
 
   if (ids.length > 0) {
     const { data: profiles } = await supabase
       .from("profiles")
-      .select("id, display_name")
+      .select("id, display_name, identity_status")
       .in("id", ids);
 
     for (const p of profiles ?? []) {
       names.set(p.id as string, (p.display_name as string) ?? "Someone");
+      identity.set(p.id as string, (p.identity_status as string) ?? "unverified");
     }
   }
 
@@ -67,7 +81,7 @@ export default async function AdminHostApplicationsPage() {
       user={admin}
       role="admin"
       tabs={adminTabs()}
-      groups={adminNav()}
+      groups={await adminNav()}
       title="Host applications"
       subtitle={
         pending.length > 0
@@ -109,6 +123,43 @@ export default async function AdminHostApplicationsPage() {
                   <p className="text-body-sm text-fg-muted">{application.about}</p>
                 </div>
               )}
+
+              {/*
+                * The documents, or the fact that there are none.
+                *
+                * Approving someone to host is a decision about who they are,
+                * and the evidence sits on the verification screen. Without
+                * this an admin was approving a name and a sentence — and a
+                * person with no documents on file looked exactly like a
+                * person whose documents had been checked.
+                */}
+              {(() => {
+                const status = identity.get(application.user_id) ?? "unverified";
+                const verified = status === "verified";
+                const submitted = status === "pending";
+
+                return (
+                  <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border-subtle bg-bg-subtle p-3">
+                    <Badge tone={verified ? "success" : submitted ? "warning" : "danger"} size="sm">
+                      {verified
+                        ? "Identity verified"
+                        : submitted
+                          ? "Documents awaiting review"
+                          : "No documents on file"}
+                    </Badge>
+
+                    {status === "unverified" ? (
+                      <p className="text-body-sm text-fg-muted">
+                        Nothing has been uploaded, so there is nothing to check against.
+                      </p>
+                    ) : (
+                      <Button size="sm" variant="secondary" asChild>
+                        <Link href={`/admin/users/${application.user_id}`}>Review documents</Link>
+                      </Button>
+                    )}
+                  </div>
+                );
+              })()}
 
               <HostApplicationReview
                 applicationId={application.id}

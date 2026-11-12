@@ -34,7 +34,7 @@ export default async function AdminAuditPage() {
       user={admin}
       role="admin"
       tabs={adminTabs()}
-      groups={adminNav()}
+      groups={await adminNav()}
       title="Audit log"
       subtitle="Every privileged action, permanently."
     >

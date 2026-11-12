@@ -3,7 +3,6 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { BadgeCheck, Clock, ShieldCheck } from "lucide-react";
 
-import { ApplyForm } from "@/components/host/apply-form";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
 import { Button } from "@/components/ui/button";
@@ -40,12 +39,37 @@ export default async function HostApplyPage() {
   const { data: application } = await supabase
     .from("host_applications")
     .select("status, submitted_at, decided_at, decision_note")
+    /**
+     * Whose application. The filter is not optional.
+     *
+     * RLS lets an admin read every row — correctly, that is how the queue
+     * works — so without this, an admin opening "apply to host" was shown
+     * the most recent application on the PLATFORM as though it were theirs.
+     * Exactly the mistake getMyProperties made: a policy answering "may I
+     * read this row" was treated as answering "is this row mine".
+     */
+    .eq("user_id", session.userId)
     .order("submitted_at", { ascending: false })
     .limit(1)
     .maybeSingle();
 
   const pending = application?.status === "pending";
   const rejected = application?.status === "rejected";
+
+  /**
+   * Approved, and still looking at this page.
+   *
+   * The redirect above is the usual exit, and it depends on session.isHost —
+   * which is read from the access token first. A role granted a minute ago is
+   * not in a token minted an hour ago, so an applicant who had just been
+   * approved fell past the redirect, matched neither `pending` nor
+   * `rejected`, and was shown the blank application form again. After being
+   * approved. With no explanation.
+   *
+   * The application row is the authority on what was decided — it is what the
+   * admin acted on — so it answers here rather than the token.
+   */
+  const approved = application?.status === "approved";
 
   return (
     <>
@@ -57,7 +81,22 @@ export default async function HostApplyPage() {
           Anyone can apply. A person reviews every application before a listing can go live.
         </p>
 
-        {pending ? (
+        {approved ? (
+          <Alert tone="success" icon={BadgeCheck} title="You are approved to host" className="mt-8">
+            <p>
+              Everything you entered is still saved. Open your dashboard to finish putting your
+              listing up — it picks up exactly where you left off.
+            </p>
+            <div className="mt-4 flex flex-wrap gap-3">
+              <Button asChild>
+                <Link href="/host/listings/new">Finish your listing</Link>
+              </Button>
+              <Button variant="secondary" asChild>
+                <Link href="/host">Host dashboard</Link>
+              </Button>
+            </div>
+          </Alert>
+        ) : pending ? (
           <Alert tone="info" icon={Clock} title="Your application is with us" className="mt-8">
             Sent {new Date(application!.submitted_at as string).toLocaleDateString("en-GB", {
               day: "numeric",
@@ -80,13 +119,29 @@ export default async function HostApplyPage() {
               </Alert>
             )}
 
+            {/*
+              * No second form here.
+              *
+              * There used to be a two-question "Apply to host" form on this
+              * page, separate from the onboarding. That made two front doors
+              * to the same decision: one asking for a sentence, the other
+              * asking for identity documents and a property — and an
+              * application raised through the short form gave the reviewer
+              * nothing to verify anybody against.
+              *
+              * Completing the onboarding IS the application. One door.
+              */}
             <Card className="mt-8">
               <CardHeader
-                title={rejected ? "Apply again" : "Apply to host"}
-                description="Two short questions. Neither is a test."
+                title={rejected ? "Apply again" : "Start your application"}
+                description="Tell us about yourself once, add your documents and your first property. We review the lot together."
               />
               <div className="px-5 pb-5">
-                <ApplyForm />
+                <Button asChild>
+                  <Link href="/host/listings/new">
+                    {rejected ? "Go through it again" : "Begin"}
+                  </Link>
+                </Button>
               </div>
             </Card>
           </>
@@ -100,7 +155,7 @@ export default async function HostApplyPage() {
               {
                 icon: ShieldCheck,
                 title: "We review who you are",
-                body: "A person reads your application. We may ask for identity documents before approving.",
+                body: "A person checks the identity documents you uploaded against who you say you are. Nothing goes live until that is done.",
               },
               {
                 icon: BadgeCheck,

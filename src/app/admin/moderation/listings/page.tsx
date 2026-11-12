@@ -61,7 +61,7 @@ export default async function ListingModerationPage({ searchParams }: Props) {
       user={admin}
       role="admin"
       tabs={adminTabs()}
-      groups={adminNav()}
+      groups={await adminNav()}
       title="Listing approvals"
       subtitle="Nothing goes live without a person approving it."
     >

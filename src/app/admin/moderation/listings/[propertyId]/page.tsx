@@ -89,7 +89,7 @@ export default async function ListingModerationDetailPage({ params }: Props) {
       user={admin}
       role="admin"
       tabs={adminTabs()}
-      groups={adminNav()}
+      groups={await adminNav()}
       title={property.title}
       subtitle={`${type?.label ?? property.propertyType} · ${property.city}, ${property.country}`}
     >

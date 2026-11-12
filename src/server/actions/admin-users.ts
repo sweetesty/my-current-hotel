@@ -95,10 +95,50 @@ export async function setIdentityStatusAction(
     return { ok: false, error: describeDbError(error) };
   }
 
+  /**
+   * Verifying somebody also decides their host application.
+   *
+   * There were two queues for one decision — "host verification" and "host
+   * applications" — and they could disagree: a verified person still waiting
+   * to host, or hosting granted to somebody whose documents nobody had
+   * opened. Two screens, one question, and an admin expected to remember
+   * both.
+   *
+   * The documents ARE the application. The onboarding collects identity and
+   * property together and sends them in one go, so the decision recorded
+   * against the documents carries the application with it: verified grants
+   * hosting, rejected refuses it.
+   *
+   * Deliberately not fatal. The identity decision is already recorded and
+   * must not look like it failed because the application could not be
+   * updated alongside it.
+   */
+  if (parsed.data.status === "verified" || parsed.data.status === "rejected") {
+    const { data: application } = await supabase
+      .from("host_applications")
+      .select("id")
+      .eq("user_id", parsed.data.userId)
+      .eq("status", "pending")
+      .maybeSingle();
+
+    if (application) {
+      const { error: decideError } = await supabase.rpc("decide_host_application", {
+        p_application_id: application.id as string,
+        p_approve: parsed.data.status === "verified",
+        p_note: parsed.data.reason || undefined,
+      });
+
+      if (decideError) {
+        console.error("setIdentityStatusAction / application:", describeDbError(decideError));
+      }
+    }
+  }
+
   await dispatchNotificationsNow();
 
   revalidatePath("/admin/users");
   revalidatePath("/admin/users/verification");
+  revalidatePath("/admin/hosts");
   revalidatePath(`/admin/users/${parsed.data.userId}`);
   return { ok: true };
 }

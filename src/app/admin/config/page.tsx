@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { AdminConfigScreen } from "@/components/admin/config-screen";
+import { adminNav } from "@/components/layout/admin-nav";
 import { requireMyProfile } from "@/server/queries/profiles";
 
 export const metadata: Metadata = {
@@ -17,5 +18,5 @@ export const metadata: Metadata = {
 export default async function AdminConfigPage() {
   const admin = await requireMyProfile();
 
-  return <AdminConfigScreen admin={admin} />;
+  return <AdminConfigScreen admin={admin} groups={await adminNav()} />;
 }

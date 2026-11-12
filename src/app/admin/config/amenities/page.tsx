@@ -42,7 +42,7 @@ export default async function AdminAmenitiesPage() {
       user={admin}
       role="admin"
       tabs={adminTabs()}
-      groups={adminNav()}
+      groups={await adminNav()}
       title="Amenities"
       subtitle={`${AMENITIES.length} amenities in ${AMENITY_GROUPS.length} groups`}
       actions={

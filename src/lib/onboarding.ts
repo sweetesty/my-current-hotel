@@ -241,19 +241,58 @@ export const AvailabilitySchema = z.object({
   cancellationTier: z.enum(["flexible", "moderate", "firm", "strict"]),
 });
 
-export const PayoutSchema = z.object({
-  method: z.enum(["bank_transfer", "mobile_money"]),
-  accountName: z.string().trim().min(3, "Enter the account holder's name"),
-  bankCode: z.string().min(1, "Choose your bank"),
-  accountNumber: z
-    .string()
-    .trim()
-    .regex(/^\d{10}$/, "Nigerian account numbers are 10 digits"),
-  currency: z.string().length(3),
-  confirmOwnership: z.literal(true, {
-    message: "Confirm the account belongs to you or your registered business",
-  }),
+/**
+ * Payout details, or the note that we already hold them.
+ *
+ * `alreadyOnFile` is the same escape `alreadyVerified` provides for identity,
+ * and for the same reason: a host adding a second property must not be asked
+ * to re-enter a bank account the platform has already stored and verified.
+ * Without it this step could never report complete for a returning host, so
+ * "new listing" sent them back through the personal steps every time —
+ * including their own name — which is the thing they kept hitting.
+ *
+ * Expressed as a refinement rather than a union because DraftSchema calls
+ * .partial() on this, and a union has no .partial().
+ */
+/** The fields alone, so DraftSchema can call .partial() on them. */
+const PayoutFields = z.object({
+    method: z.enum(["bank_transfer", "mobile_money"]),
+    accountName: z.string().trim().min(3, "Enter the account holder's name").optional(),
+    bankCode: z.string().min(1, "Choose your bank").optional(),
+    accountNumber: z
+      .string()
+      .trim()
+      .regex(/^\d{10}$/, "Nigerian account numbers are 10 digits")
+      .optional(),
+    currency: z.string().length(3),
+    confirmOwnership: z.literal(true).optional(),
+  alreadyOnFile: z.literal(true).optional(),
 });
+
+export const PayoutSchema = PayoutFields.superRefine((value, ctx) => {
+    if (value.alreadyOnFile) return;
+
+    if (!value.accountName || value.accountName.trim().length < 3) {
+      ctx.addIssue({ code: "custom", path: ["accountName"], message: "Enter the account holder's name" });
+    }
+    if (!value.bankCode) {
+      ctx.addIssue({ code: "custom", path: ["bankCode"], message: "Choose your bank" });
+    }
+    if (!value.accountNumber || !/^\d{10}$/.test(value.accountNumber.trim())) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["accountNumber"],
+        message: "Nigerian account numbers are 10 digits",
+      });
+    }
+    if (value.confirmOwnership !== true) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["confirmOwnership"],
+        message: "Confirm the account belongs to you or your registered business",
+      });
+    }
+  });
 
 export const DraftSchema = z.object({
   /**
@@ -274,7 +313,7 @@ export const DraftSchema = z.object({
   description: DescriptionSchema.partial(),
   pricing: PricingFields.partial(),
   availability: AvailabilitySchema.partial(),
-  payout: PayoutSchema.partial(),
+  payout: PayoutFields.partial(),
 });
 
 export type Draft = z.infer<typeof DraftSchema>;

@@ -9,7 +9,7 @@ import {
 import { toast } from "sonner";
 
 import { DashboardShell } from "@/components/layout/dashboard-shell";
-import { adminNav } from "@/components/layout/admin-nav";
+import type { NavGroup } from "@/components/layout/dashboard-shell";
 import { adminTabs } from "@/components/layout/mobile-tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -31,7 +31,15 @@ const TABS = [
 
 type TabKey = (typeof TABS)[number]["key"];
 
-export function AdminConfigScreen({ admin }: { admin: User }) {
+/**
+ * The nav arrives as a PROP, not an import.
+ *
+ * adminNav() counts live queues from the database, so it is server-only —
+ * and this is a client component. Importing it here pulled next/headers into
+ * the client bundle and broke the build outright. The server page that
+ * renders this already awaits it.
+ */
+export function AdminConfigScreen({ admin, groups }: { admin: User; groups: NavGroup[] }) {
   const [tab, setTab] = React.useState<TabKey>("fees");
 
   return (
@@ -39,7 +47,7 @@ export function AdminConfigScreen({ admin }: { admin: User }) {
       user={admin}
       role="admin"
       tabs={adminTabs()}
-      groups={adminNav()}
+      groups={groups}
       title="Platform configuration"
       subtitle="Changes here affect every new booking. All of it is audited."
     >
