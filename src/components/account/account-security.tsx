@@ -201,7 +201,19 @@ export function AccountSecurity({
         </Card>
 
         {/* ------------------------------------------------------------- mfa */}
-        <MfaEnrol />
+        {/*
+          * Back to where they were headed.
+          *
+          * Somebody sent here by requireAdmin() wanted the admin console.
+          * Leaving them on a settings page after they enrol makes them find
+          * their own way back, having been redirected against their will in
+          * the first place.
+          */}
+        <MfaEnrol
+          onEnrolled={
+            mfaRequiredFor === "admin" ? () => router.push("/admin") : undefined
+          }
+        />
 
         {/* -------------------------------------------------------- sessions */}
         <Card>

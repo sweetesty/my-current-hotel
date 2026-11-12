@@ -38,7 +38,70 @@ export function SignInForm({ next }: { next?: string }) {
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const [formError, setFormError] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(false);
+  /** Set when a verified authenticator is waiting for a code. */
+  const [secondFactor, setSecondFactor] = React.useState<{ factorId: string } | null>(null);
+  const [code, setCode] = React.useState("");
 
+  /** Everything after authentication is complete, from either path. */
+  async function finish() {
+    const supabase = createClient();
+
+    const roles = await supabase
+      .from("user_roles")
+      .select("role")
+      .is("revoked_at", null)
+      .then((r) => (r.data ?? []).map((row) => row.role as string));
+
+    router.push(next ?? landingFor(roles));
+    router.refresh();
+  }
+
+  /**
+   * The code step.
+   *
+   * challenge() opens an attempt against the enrolled factor and verify()
+   * settles it; only then does the session reach aal2, which is what every
+   * admin screen checks.
+   */
+  async function submitCode(e: React.FormEvent) {
+    e.preventDefault();
+    if (!secondFactor) return;
+
+    setFormError(null);
+    setLoading(true);
+
+    const supabase = createClient();
+
+    const { data: challenge, error: challengeError } = await supabase.auth.mfa.challenge({
+      factorId: secondFactor.factorId,
+    });
+
+    if (challengeError || !challenge) {
+      setLoading(false);
+      setFormError(challengeError?.message ?? "Could not start verification.");
+      return;
+    }
+
+    const { error: verifyError } = await supabase.auth.mfa.verify({
+      factorId: secondFactor.factorId,
+      challengeId: challenge.id,
+      code: code.trim(),
+    });
+
+    setLoading(false);
+
+    if (verifyError) {
+      // Usually a mistyped digit or a drifting device clock, not a wrong
+      // account — saying which saves a pointless password reset.
+      setFormError(
+        "That code was not accepted. Check your device clock is correct and enter the current code.",
+      );
+      return;
+    }
+
+    toast.success("Signed in");
+    await finish();
+  }
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setFormError(null);
@@ -95,12 +158,34 @@ export function SignInForm({ next }: { next?: string }) {
       return;
     }
 
-    const roles = await supabase
-      .from("user_roles")
-      .select("role")
-      .is("revoked_at", null)
-      .then((r) => (r.data ?? []).map((row) => row.role as string));
+    /**
+     * A second factor, if this account has one.
+     *
+     * There was NO step here at all, and that was a lockout. Enrolling an
+     * authenticator left the account able to sign in only to aal1, while
+     * requireAdmin() demands aal2 — so an admin who turned on 2FA was
+     * redirected to /account/security to enrol a factor they already had,
+     * every single time, with no way out. Turning on the protection removed
+     * your own access permanently.
+     *
+     * getAuthenticatorAssuranceLevel() reports what the session HAS and what
+     * it SHOULD have; a gap between them means a verified factor is waiting
+     * for a code.
+     */
+    const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
 
+    if (aal && aal.nextLevel === "aal2" && aal.currentLevel !== "aal2") {
+      const { data: factors } = await supabase.auth.mfa.listFactors();
+      const totp = factors?.totp?.find((f) => f.status === "verified");
+
+      if (totp) {
+        setLoading(false);
+        // Hand over to the code step; the session stays at aal1 until a code
+        // is accepted, and every admin screen keeps refusing it until then.
+        setSecondFactor({ factorId: totp.id });
+        return;
+      }
+    }
     const profile = await supabase
       .from("profiles")
       .select("display_name")
@@ -109,11 +194,63 @@ export function SignInForm({ next }: { next?: string }) {
 
     toast.success(`Signed in as ${profile.data?.display_name ?? parsed.data.email}`);
 
-    // refresh() so Server Components re-render against the new cookie; push()
-    // alone would navigate with the signed-out render still cached and the
-    // middleware would bounce straight back to this page.
-    router.push(next ?? landingFor(roles));
-    router.refresh();
+    /**
+     * Shared with the code path, so both land the same way.
+     *
+     * finish() reads the roles and navigates, and the refresh() inside it is
+     * what makes Server Components re-render against the new cookie —
+     * without it the middleware bounces straight back to this page.
+     */
+    await finish();
+  }
+
+  if (secondFactor) {
+    return (
+      <form onSubmit={submitCode} className="space-y-5" noValidate>
+        <Alert tone="info" title="Enter your authenticator code">
+          Your password was accepted. This account has two-factor authentication, so it needs the
+          six-digit code from your authenticator app to finish signing in.
+        </Alert>
+
+        {formError && (
+          <Alert tone="danger" title="That did not work">
+            {formError}
+          </Alert>
+        )}
+
+        <Field label="Six-digit code" htmlFor="code" required>
+          <Input
+            value={code}
+            onChange={(e) => setCode(e.target.value.replace(/D/g, "").slice(0, 6))}
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            autoFocus
+            placeholder="123456"
+          />
+        </Field>
+
+        <Button type="submit" block loading={loading} loadingText="Checking…" disabled={code.length < 6}>
+          Verify and sign in
+        </Button>
+
+        <Button
+          type="button"
+          variant="ghost"
+          block
+          onClick={() => {
+            // Back to the start, signed out — leaving a half-authenticated
+            // aal1 session lying around is how somebody ends up stuck on a
+            // screen that refuses them everywhere.
+            void createClient().auth.signOut();
+            setSecondFactor(null);
+            setCode("");
+            setFormError(null);
+          }}
+        >
+          Use a different account
+        </Button>
+      </form>
+    );
   }
 
   return (
