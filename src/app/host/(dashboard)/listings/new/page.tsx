@@ -129,6 +129,26 @@ export default async function NewListingPage() {
       : { method: "bank_transfer", currency: "NGN" },
   };
 
+  /**
+   * Mark the person steps as seen.
+   *
+   * completedSteps() counts a step as done only if it both validates AND
+   * appears in draft.visited — which is right for a real draft, where
+   * "valid by default" must not mean "you already did this". A prefilled
+   * draft has no visited list at all, so every step came back false however
+   * complete the data was, and the wizard always opened on step one.
+   *
+   * That, not a missing phone number, is why a verified host with a payout
+   * account on file kept being walked through their own name. The two
+   * earlier attempts at this fixed real gaps in the prefill and could never
+   * have changed the outcome.
+   *
+   * Only the three PERSON steps are asserted, and only because the profile
+   * is the thing that satisfies them. Nothing about the property is marked
+   * seen — each listing still earns every one of those steps.
+   */
+  prefilled.visited = ["about-you", "verification", "payout"];
+
   const already = completedSteps(prefilled);
   const first = STEPS.find((step) => !already[step.key]) ?? STEPS[0]!;
   redirect(`/host/onboarding/${first.key}`);
