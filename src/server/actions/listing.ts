@@ -14,12 +14,18 @@ import { DraftSchema, type Draft } from "@/lib/onboarding";
  * The wizard collected eleven steps and then called a setTimeout — so the
  * platform had no way to acquire supply at all. This is the write.
  *
- * Two server calls, in order:
- *   become_host()                 grants the host role if they are a guest
- *   create_listing_from_draft()   creates the whole listing in ONE transaction
+ * The order matters, and it is:
+ *   submit_identity_verification()  puts the documents in front of a reviewer
+ *   apply_to_host()                 if they are not a host yet — then stop
+ *   savePayoutAccountAction()       bank details, before the listing
+ *   create_listing_from_draft()     the whole listing in ONE transaction
  *
- * The order matters: create_listing_from_draft refuses a caller without the
- * host role, so the grant has to land first.
+ * Hosting is no longer self-granted (0092): an admin decides. So a guest
+ * finishing this wizard is APPLYING, and their documents have to be filed
+ * before that application is raised, or there is nothing to decide on.
+ * create_listing_from_draft still refuses a caller without the host role,
+ * which is why an applicant stops at the application and comes back once
+ * they are approved — their draft is saved on the server meanwhile.
  */
 
 export type SubmitListingResult =
@@ -27,7 +33,13 @@ export type SubmitListingResult =
   // non-essential alongside it was not. Distinct from an error, because the
   // host must not be told to retry something that already worked.
   | { ok: true; slug: string; propertyId: string; warning?: string }
-  | { ok: false; error: string };
+  /**
+   * applied: not a failure. The person is not a host yet, so finishing the
+   * wizard raised an application instead of a listing. The screen must say so
+   * in those terms — a red "we could not submit" reads as their mistake when
+   * they have just done everything right.
+   */
+  | { ok: false; applied?: true; error: string };
 
 export async function submitListingAction(draft: Draft): Promise<SubmitListingResult> {
   const session = await getSession();
@@ -54,52 +66,17 @@ export async function submitListingAction(draft: Draft): Promise<SubmitListingRe
   const supabase = await createClient();
 
   /**
-   * Guest → host, if needed.
+   * The identity documents, BEFORE anything else.
    *
-   * become_host() takes no arguments by design: there is no role parameter to
-   * tamper with, and it can only ever grant `host` to the caller. Admin roles
-   * remain grant-only by an existing admin.
-   */
-  if (!session.isHost) {
-    const { error: roleError } = await supabase.rpc("become_host");
-    if (roleError) {
-      console.error("submitListingAction / become_host:", roleError.message);
-      return { ok: false, error: "We could not enable hosting on your account." };
-    }
-  }
-
-  /**
-   * The payout account, BEFORE the listing.
+   * They used to be submitted further down, after the host role was granted.
+   * That ordering only worked while hosting was self-granted. Now that an
+   * admin decides, the documents are the evidence that decision rests on —
+   * so an applicant whose documents are still sitting in a bucket, unlinked
+   * to any submission, gives the reviewer nothing to look at and guarantees
+   * they are refused or ignored.
    *
-   * create_listing_from_draft ignores the draft's payout block entirely — it
-   * writes the property, translation, units, instances and amenities, and
-   * nothing else. So a host completed twelve steps including their bank
-   * details and those details went nowhere: `payout_accounts` had zero rows,
-   * and no host on the platform could ever have been paid.
-   *
-   * Done first, and deliberately not fatal. A listing with no payout account
-   * is recoverable — settlement holds the money and the host adds the account
-   * from their settings. Refusing the whole listing because a bank code was
-   * mistyped would discard eleven other steps of work.
-   *
-   * It must come after become_host above: savePayoutAccountAction requires
-   * the host role.
-   */
-  /**
-   * The identity submission.
-   *
-   * The wizard's three document tiles were toggles — clicking one set
-   * `frontUploaded: true` without choosing a file — so the step completed
-   * against documents nobody had ever seen. They are real uploads now, and
-   * this is what puts them in front of a reviewer.
-   *
-   * Skipped when the host is already verified: `alreadyVerified` means the
-   * documents were reviewed once and were not uploaded again, so there is
-   * nothing new to submit.
-   *
-   * Like the payout account, deliberately not fatal. Identity review happens
-   * before the listing is approved, not before it is created, so a failure
-   * here must not discard the listing.
+   * Not fatal here either: review happens before a listing is approved, not
+   * before it is created.
    */
   let identityWarning: string | undefined;
 
@@ -120,6 +97,72 @@ export async function submitListingAction(draft: Draft): Promise<SubmitListingRe
     }
   }
 
+  /**
+   * Not a host yet? Then finishing the wizard IS the application.
+   *
+   * This called become_host(), which 0092 deliberately made raise: hosting
+   * used to be self-granted and is now an admin's decision. Nobody updated
+   * this caller, so every person who was not already a host filled in twelve
+   * steps, uploaded their identity documents, pressed Submit and got "We
+   * could not enable hosting on your account" — a dead end, with no next
+   * step offered, at the one moment they had finished the work. Not one host
+   * application exists in the database, which is what that looks like from
+   * the other side.
+   *
+   * Sending them off to a separate form to retype what they have just
+   * entered would be its own insult. The draft stays saved on the server, so
+   * once an admin approves them they come back and submit in one tap.
+   */
+  if (!session.isHost) {
+    const { error: applyError } = await supabase.rpc("apply_to_host", {
+      p_about: parsed.data.aboutYou?.bio ?? undefined,
+      p_property_summary: parsed.data.description?.summary ?? parsed.data.description?.title ?? undefined,
+    });
+
+    /**
+     * An existing pending application is not an error.
+     *
+     * Pressing Submit twice while waiting must read as "still with us", not
+     * as a failure — they have done nothing wrong and there is nothing for
+     * them to fix.
+     */
+    const alreadyApplied =
+      applyError && /already|pending|exists/i.test(applyError.message);
+
+    if (applyError && !alreadyApplied) {
+      console.error("submitListingAction / apply_to_host:", applyError.message);
+      return {
+        ok: false,
+        error:
+          "We could not send your application to host. Your answers are saved — please try again in a moment.",
+      };
+    }
+
+    return {
+      ok: false,
+      applied: true,
+      error:
+        "Your application to host is with us. Everything you have entered is saved — once an admin approves you, come back here and submit in one tap. We will email you either way.",
+    };
+  }
+
+  /**
+   * The payout account, BEFORE the listing.
+   *
+   * create_listing_from_draft ignores the draft's payout block entirely — it
+   * writes the property, translation, units, instances and amenities, and
+   * nothing else. So a host completed twelve steps including their bank
+   * details and those details went nowhere: `payout_accounts` had zero rows,
+   * and no host on the platform could ever have been paid.
+   *
+   * Done first, and deliberately not fatal. A listing with no payout account
+   * is recoverable — settlement holds the money and the host adds the account
+   * from their settings. Refusing the whole listing because a bank code was
+   * mistyped would discard eleven other steps of work.
+   *
+   * It must come after become_host above: savePayoutAccountAction requires
+   * the host role.
+   */
   let payoutWarning: string | undefined;
 
   if (parsed.data.payout?.accountNumber && parsed.data.payout.bankCode) {

@@ -1821,6 +1821,20 @@ function ReviewStep({ draft, done }: { draft: Draft; done: Record<StepKey, boole
     setSubmitting(false);
 
     if (!result.ok) {
+      /**
+       * An application is not a rejection.
+       *
+       * A guest who finishes this wizard has applied to host, which is the
+       * intended outcome, not a failure — telling them "we could not submit
+       * your listing" in red at that moment reads as their mistake after
+       * twelve steps of doing everything right.
+       */
+      if (result.applied) {
+        toast.success("Application sent", { description: result.error, duration: 10_000 });
+        router.push("/host/apply");
+        return;
+      }
+
       toast.error("We could not submit your listing", { description: result.error });
       return;
     }
