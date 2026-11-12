@@ -53,7 +53,21 @@ export default async function NewListingPage() {
      * exactly that: "pick up where you left off".
      */
     const done = completedSteps(draft);
-    const next = STEPS.find((step) => !done[step.key]) ?? STEPS[0]!;
+
+    /**
+     * A FINISHED draft goes to review, not back to the beginning.
+     *
+     * find() returns undefined when every step is complete, and the fallback
+     * was STEPS[0] — "About you". So a host whose draft was finished but
+     * whose submit had failed was sent round the entire twelve-step wizard
+     * again, starting with their own name, every single time they pressed
+     * "New listing". The one state where somebody is closest to finishing
+     * was the one treated as a fresh start.
+     *
+     * The last step is Review & submit, which is exactly where they were
+     * trying to get back to.
+     */
+    const next = STEPS.find((step) => !done[step.key]) ?? STEPS[STEPS.length - 1]!;
     redirect(`/host/onboarding/${next.key}`);
   }
 

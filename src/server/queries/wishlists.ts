@@ -131,9 +131,18 @@ function toSummary(row: RawList): WishlistSummary {
 export const getMyWishlists = cache(async (): Promise<WishlistSummary[]> => {
   const supabase = await createClient();
 
+  const { data: claims } = await supabase.auth.getClaims();
+  const userId = claims?.claims?.sub as string | undefined;
+  if (!userId) return [];
+
   const { data, error } = await supabase
     .from("wishlists")
     .select(LIST_SELECT)
+    // Scoped to the caller. The policy on wishlists is permissive —
+    // it also allows reading rows that are public — so RLS alone answers
+    // "may I see this", never "is this mine". getMyProperties had the same
+    // gap and returned every published listing on the platform.
+    .eq("user_id", userId)
     .order("created_at", { ascending: false });
 
   if (error) {

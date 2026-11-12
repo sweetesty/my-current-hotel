@@ -386,9 +386,29 @@ export const getMyPropertyMap = cache(async (): Promise<Record<string, Property>
 export const getMyProperties = cache(async (): Promise<Property[]> => {
   const supabase = await createClient();
 
+  /**
+   * Scoped to the caller. This filter was MISSING.
+   *
+   * The query selected every non-deleted property and leaned on RLS — but
+   * the policy on properties deliberately allows anyone to read a PUBLISHED
+   * listing, because that is what makes the catalogue public. So a host
+   * opening their own calendar was handed every published property on the
+   * platform: a host with no listings at all saw somebody else's Accra
+   * guesthouse, priced in cedis, and could have blocked dates on it.
+   *
+   * RLS was doing exactly its job. "My properties" is a correctness
+   * question, not a security one, and correctness has to be stated here.
+   * Every host screen reads this — calendar, listings, earnings — so one
+   * missing line put all of them on the wrong data.
+   */
+  const { data: claims } = await supabase.auth.getClaims();
+  const userId = claims?.claims?.sub as string | undefined;
+  if (!userId) return [];
+
   const { data, error } = await supabase
     .from("properties")
     .select(SELECT)
+    .eq("host_id", userId)
     .is("deleted_at", null)
     .order("created_at", { ascending: false });
 

@@ -1,39 +1,40 @@
 "use client";
 
 import * as React from "react";
-import { importLibrary, setOptions } from "@googlemaps/js-api-loader";
 import { MapPin } from "lucide-react";
 
 import { Input } from "@/components/ui/form";
 
 /**
- * The street address field, with Google's suggestions behind it.
+ * The street address field, with suggestions behind it.
  *
- * It was a plain text input. A host typed "Wuse" and got nothing back — no
- * completion, no coordinates — so the address was whatever they happened to
- * type and the map pin stayed wherever it had defaulted to. Two separate
- * problems for a guest: an address a driver may not find, and a pin that is
- * not the building.
+ * It was a plain text box: a host typed "Wuse", got nothing back, and the
+ * address became whatever they happened to type while the map pin stayed
+ * wherever it had defaulted to. Two problems for a guest — an address a
+ * driver may not find, and a pin that is not the building.
  *
- * Picking a suggestion fills the city, state and postcode as well, and —
- * the part that actually matters — sets the pin from the place's own
- * geometry rather than asking the host to drag it.
+ * NOT GOOGLE. The first version of this used Places, which returns
+ * "legacy API not enabled" on this project, and Geocoding returns
+ * REQUEST_DENIED because the Cloud project has no billing. Those are console
+ * settings nobody here can change, and an address form that waits on a credit
+ * card is not an address form. /api/geo/search proxies OpenStreetMap instead:
+ * free, keyless, and working today.
  *
- * TYPED TEXT IS STILL KEPT. Plenty of Nigerian addresses are not in Google's
- * index, and a field that only accepts what Google recognises would refuse
- * perfectly real places. The suggestions are an accelerator, never a gate.
+ * TYPED TEXT STILL WINS. Plenty of real Nigerian addresses are not in any
+ * index, and a field that only accepts recognised results would refuse
+ * perfectly real places. Choosing a suggestion fills the city, state and pin;
+ * ignoring them costs nothing.
  */
 
-const API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ?? "";
-
-export type ResolvedAddress = {
+type Suggestion = {
+  label: string;
   addressLine1: string;
-  city?: string;
-  state?: string;
-  postalCode?: string;
-  countryCode?: string;
-  lat?: number;
-  lng?: number;
+  city: string | null;
+  state: string | null;
+  postalCode: string | null;
+  countryCode: string | null;
+  lat: number;
+  lng: number;
 };
 
 export function AddressAutocomplete({
@@ -43,122 +44,112 @@ export function AddressAutocomplete({
   countryCode,
 }: {
   value: string;
-  /** Every keystroke, so typing works with or without Google. */
   onChange: (value: string) => void;
-  /** A suggestion was chosen: address parts and the pin. */
-  onResolved: (address: ResolvedAddress) => void;
-  /** Biases and restricts results, so a Lagos host is not offered Lagos, Portugal. */
+  onResolved: (suggestion: Suggestion) => void;
   countryCode?: string;
 }) {
-  const inputRef = React.useRef<HTMLInputElement>(null);
-  const [status, setStatus] = React.useState<"idle" | "ready" | "unavailable">("idle");
+  const [suggestions, setSuggestions] = React.useState<Suggestion[]>([]);
+  const [open, setOpen] = React.useState(false);
+  const [searching, setSearching] = React.useState(false);
 
-  /**
-   * Held in a ref so the effect below does not depend on it.
-   *
-   * The parent re-creates this callback on every keystroke; in the dependency
-   * array that would tear down and rebuild the autocomplete mid-type.
-   */
-  const onResolvedRef = React.useRef(onResolved);
-  React.useEffect(() => {
-    onResolvedRef.current = onResolved;
-  }, [onResolved]);
+  /** Suppresses the search that would otherwise fire on the text we just set. */
+  const justChose = React.useRef(false);
 
   React.useEffect(() => {
-    if (!API_KEY || !inputRef.current) {
-      setStatus("unavailable");
+    if (justChose.current) {
+      justChose.current = false;
       return;
     }
 
-    let cancelled = false;
-    let autocomplete: google.maps.places.Autocomplete | undefined;
+    const q = value.trim();
+    if (q.length < 3) {
+      setSuggestions([]);
+      return;
+    }
 
-    setOptions({ key: API_KEY, v: "weekly" });
+    /**
+     * Debounced, and deliberately not short.
+     *
+     * The upstream service asks for no more than a request a second. 400ms
+     * after the last keystroke is well within that for one person typing and
+     * still feels immediate.
+     */
+    const timer = setTimeout(() => {
+      const controller = new AbortController();
+      setSearching(true);
 
-    importLibrary("places")
-      .then(({ Autocomplete }) => {
-        if (cancelled || !inputRef.current) return;
+      fetch(
+        `/api/geo/search?q=${encodeURIComponent(q)}${countryCode ? `&country=${countryCode}` : ""}`,
+        { signal: controller.signal },
+      )
+        .then((r) => r.json())
+        .then((data) => {
+          setSuggestions(data.results ?? []);
+          setOpen((data.results ?? []).length > 0);
+        })
+        .catch(() => setSuggestions([]))
+        .finally(() => setSearching(false));
 
-        autocomplete = new Autocomplete(inputRef.current, {
-          // Only what we actually read. Each extra field is billed.
-          fields: ["address_components", "geometry", "formatted_address", "name"],
-          types: ["geocode", "establishment"],
-          ...(countryCode
-            ? { componentRestrictions: { country: countryCode.toLowerCase() } }
-            : {}),
-        });
+      return () => controller.abort();
+    }, 400);
 
-        autocomplete.addListener("place_changed", () => {
-          const place = autocomplete?.getPlace();
-          if (!place) return;
+    return () => clearTimeout(timer);
+  }, [value, countryCode]);
 
-          const components = place.address_components ?? [];
-          const find = (type: string) => components.find((c) => c.types.includes(type));
-
-          const streetNumber = find("street_number")?.long_name;
-          const route = find("route")?.long_name;
-
-          /**
-           * A named place keeps its name.
-           *
-           * "Transcorp Hilton" is more useful to a driver than the street it
-           * sits on, and a host who searched for it meant it.
-           */
-          const line1 =
-            [streetNumber, route].filter(Boolean).join(" ") ||
-            place.name ||
-            place.formatted_address ||
-            "";
-
-          onResolvedRef.current({
-            addressLine1: line1,
-            city:
-              find("locality")?.long_name ??
-              find("postal_town")?.long_name ??
-              find("administrative_area_level_2")?.long_name,
-            state: find("administrative_area_level_1")?.long_name,
-            postalCode: find("postal_code")?.long_name,
-            countryCode: find("country")?.short_name,
-            lat: place.geometry?.location?.lat(),
-            lng: place.geometry?.location?.lng(),
-          });
-        });
-
-        setStatus("ready");
-      })
-      .catch(() => {
-        /**
-         * Places may not be enabled on the key even when Maps is.
-         *
-         * They are separate products in Google Cloud, so a key that renders
-         * the map fine can still refuse this. Falling back to a plain field
-         * keeps the form usable instead of leaving a dead input.
-         */
-        if (!cancelled) setStatus("unavailable");
-      });
-
-    return () => {
-      cancelled = true;
-      if (autocomplete) google.maps.event.clearInstanceListeners(autocomplete);
-    };
-  }, [countryCode]);
+  function choose(suggestion: Suggestion) {
+    justChose.current = true;
+    onChange(suggestion.addressLine1);
+    onResolved(suggestion);
+    setOpen(false);
+    setSuggestions([]);
+  }
 
   return (
-    <>
+    <div className="relative">
       <Input
-        ref={inputRef}
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        onFocus={() => suggestions.length > 0 && setOpen(true)}
+        /**
+         * Closed on a delay, not immediately.
+         *
+         * Blur fires before the click on a suggestion lands, so closing at
+         * once makes the list impossible to use with a mouse — the same shape
+         * of bug as the destination picker, where tapping a result did
+         * nothing because the panel had already gone.
+         */
+        onBlur={() => setTimeout(() => setOpen(false), 150)}
         autoComplete="off"
-        placeholder="Start typing — pick your address from the list"
+        placeholder="Start typing, then pick your address"
         leadingIcon={<MapPin aria-hidden />}
       />
-      {status === "unavailable" && (
-        <p className="mt-1 text-body-sm text-fg-subtle">
-          Address suggestions are unavailable. Type the address in full, then place the pin on the
-          map below.
-        </p>
+
+      {searching && value.trim().length >= 3 && !open && (
+        <p className="mt-1 text-body-sm text-fg-subtle">Searching…</p>
       )}
-    </>
+
+      {open && suggestions.length > 0 && (
+        <ul className="absolute z-50 mt-1 max-h-64 w-full overflow-y-auto overscroll-contain rounded-lg border border-border bg-surface-overlay shadow-e3">
+          {suggestions.map((suggestion) => (
+            <li key={`${suggestion.lat},${suggestion.lng}`}>
+              <button
+                type="button"
+                // Mouse down beats blur, so the choice registers.
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => choose(suggestion)}
+                className="flex w-full items-start gap-2 px-3 py-2.5 text-left transition-colors hover:bg-bg-subtle"
+              >
+                <MapPin className="mt-0.5 size-3.5 shrink-0 text-fg-subtle" aria-hidden />
+                <span className="min-w-0 text-body-sm text-fg">{suggestion.label}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <p className="mt-1 text-body-sm text-fg-subtle">
+        Not listed? Type it in full — then drop the pin on the map below.
+      </p>
+    </div>
   );
 }

@@ -114,9 +114,18 @@ export const getMyReviewableStays = cache(async (): Promise<ReviewableStay[]> =>
 export const getMyWrittenReviews = cache(async (): Promise<WrittenReview[]> => {
   const supabase = await createClient();
 
+  const { data: claims } = await supabase.auth.getClaims();
+  const userId = claims?.claims?.sub as string | undefined;
+  if (!userId) return [];
+
   const { data, error } = await supabase
     .from("reviews")
     .select("id, rating_overall, body, published_at, bookings!inner(check_out), properties!inner(slug, property_translations(locale, title))")
+    // Scoped to the caller. The policy on reviews is permissive —
+    // it also allows reading rows that are public — so RLS alone answers
+    // "may I see this", never "is this mine". getMyProperties had the same
+    // gap and returned every published listing on the platform.
+    .eq("author_id", userId)
     .order("published_at", { ascending: false, nullsFirst: false });
 
   if (error) {
