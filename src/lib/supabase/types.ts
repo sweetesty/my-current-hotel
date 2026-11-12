@@ -2987,6 +2987,21 @@ export type Database = {
           },
         ]
       }
+      scheduler_config: {
+        Row: {
+          key: string
+          value: string
+        }
+        Insert: {
+          key: string
+          value: string
+        }
+        Update: {
+          key?: string
+          value?: string
+        }
+        Relationships: []
+      }
       session_devices: {
         Row: {
           ip: string | null
@@ -4764,6 +4779,64 @@ export type Database = {
       set_identity_status: {
         Args: { p_reason?: string; p_status: string; p_user: string }
         Returns: undefined
+      }
+      set_my_listing_status: {
+        Args: { p_property_id: string; p_status: string }
+        Returns: {
+          address_line1: string | null
+          address_line2: string | null
+          advance_notice_hours: number
+          approx_location: unknown
+          booking_mode: Database["public"]["Enums"]["booking_mode"]
+          booking_window_days: number
+          cancellation_policy_id: string
+          check_in_from: string
+          check_in_until: string | null
+          check_out_by: string
+          city: string | null
+          commission_rate_bps: number | null
+          country_code: string
+          created_at: string
+          currency: string
+          default_locale: string
+          deleted_at: string | null
+          host_id: string
+          house_rules: Json
+          id: string
+          instance_count: number
+          instant_book_requires_verified_id: boolean
+          location: unknown
+          max_nights: number
+          max_occupancy: number | null
+          min_nightly_minor: number | null
+          min_nights: number
+          moderation_notes: Json | null
+          neighbourhood: string | null
+          photo_count: number
+          popularity_score: number
+          postal_code: string | null
+          property_type_id: string
+          published_at: string | null
+          rating_avg: number | null
+          rating_count: number
+          region_id: string | null
+          registration_number: string | null
+          reviewed_at: string | null
+          reviewed_by: string | null
+          slug: string | null
+          state: string | null
+          status: Database["public"]["Enums"]["property_status"]
+          submitted_at: string | null
+          timezone: string
+          unpublished_at: string | null
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "properties"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
       set_photo_cover: { Args: { p_photo_id: string }; Returns: undefined }
       set_taxonomy_active: {

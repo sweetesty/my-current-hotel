@@ -68,26 +68,40 @@ export function useSession(): State {
        * RLS on user_roles allows reading your own rows, so this works from
        * the browser and still cannot return anybody else's.
        */
-      let roles = (Array.isArray(claims.app_roles) ? claims.app_roles : []) as string[];
-
       const [{ data: profile }, { data: roleRows }] = await Promise.all([
         supabase
           .from("profiles")
           .select("display_name, avatar_path")
           .eq("id", claims.sub as string)
           .maybeSingle(),
-        roles.length === 0
-          ? supabase
-              .from("user_roles")
-              .select("role")
-              .eq("user_id", claims.sub as string)
-              .is("revoked_at", null)
-          : Promise.resolve({ data: null }),
+        /**
+         * Always read. The claim is never trusted over the table.
+         *
+         * This fetched the table only when the claim came back EMPTY, which
+         * is fine while no token carries app_roles and wrong the moment one
+         * does: the claim is a snapshot from when the token was minted, so a
+         * role granted since is invisible until it refreshes.
+         *
+         * It showed as a host who had just been approved opening the menu
+         * and finding no "Host dashboard" — the grant had happened, the
+         * token predated it, and a non-empty stale claim suppressed the one
+         * read that would have corrected it. The same fault was in
+         * getSession and in app.roles(); this was the third copy.
+         */
+        supabase
+          .from("user_roles")
+          .select("role")
+          .eq("user_id", claims.sub as string)
+          .is("revoked_at", null),
       ]);
 
-      if (roles.length === 0 && roleRows) {
-        roles = roleRows.map((row) => row.role as string);
-      }
+      const fromTable = (roleRows ?? []).map((row) => row.role as string);
+
+      /** The claim survives only if that read returned nothing at all. */
+      const roles =
+        fromTable.length > 0
+          ? fromTable
+          : ((Array.isArray(claims.app_roles) ? claims.app_roles : []) as string[]);
       if (cancelled) return;
 
       setState({

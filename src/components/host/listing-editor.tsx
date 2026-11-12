@@ -4,10 +4,12 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  AlertTriangle, Check, CloudUpload, Eye, GripVertical, Info, MapPin,
+  AlertTriangle, Archive, Check, CloudUpload, Eye, EyeOff, GripVertical, Info, MapPin,
   Save, Send, Star, Trash2, X,
 } from "lucide-react";
 import { toast } from "sonner";
+
+import { setListingStatusAction } from "@/server/actions/listing-status";
 
 import { Badge, PropertyStatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -174,6 +176,42 @@ export function ListingEditor({ property }: { property: Property }) {
     router.refresh();
   }
 
+  const [statusPending, setStatusPending] = React.useState(false);
+
+  /**
+   * Unpublish, republish or archive.
+   *
+   * Archiving asks first: it is the one action here that cannot be undone
+   * from this screen, and "Archive" sitting beside "Unpublish" is easy to
+   * hit by mistake.
+   */
+  async function changeStatus(status: "published" | "unpublished" | "archived") {
+    if (status === "archived") {
+      const sure = window.confirm(
+        "Archive this listing? It comes off the site permanently. Its past bookings and reviews are kept, and you cannot undo this here.",
+      );
+      if (!sure) return;
+    }
+
+    setStatusPending(true);
+    const result = await setListingStatusAction({ propertyId: property.id, status });
+    setStatusPending(false);
+
+    if (!result.ok) {
+      toast.error("Not changed", { description: result.error, duration: 9000 });
+      return;
+    }
+
+    toast.success(
+      status === "published"
+        ? "Published. It is back in search."
+        : status === "unpublished"
+          ? "Unpublished. No new bookings — guests already booked keep their stay."
+          : "Archived.",
+    );
+    router.refresh();
+  }
+
   async function submitForReview() {
     if (!ready) {
       toast.error("Not quite ready", {
@@ -232,6 +270,53 @@ export function ListingEditor({ property }: { property: Property }) {
               <Button size="sm" onClick={submitForReview} loading={submitting} loadingText="Submitting…" disabled={submitting} leadingIcon={<Send aria-hidden />}>
                 Submit for review
               </Button>
+            )}
+
+            {/*
+              * Taking it down, which a host could not do at all.
+              *
+              * Unpublish is a pause: off search, no new bookings, everyone
+              * already booked keeps their stay. Archive is the permanent
+              * one, and the database refuses it while a confirmed booking
+              * remains — a guest who has paid must not have their
+              * reservation vanish.
+              *
+              * No delete. The bookings, payments and reviews hanging off a
+              * listing are other people's records too.
+              */}
+            {property.status === "published" && (
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={statusPending}
+                onClick={() => changeStatus("unpublished")}
+                leadingIcon={<EyeOff aria-hidden />}
+              >
+                {statusPending ? "Working…" : "Unpublish"}
+              </Button>
+            )}
+
+            {property.status === "unpublished" && (
+              <>
+                <Button
+                  size="sm"
+                  disabled={statusPending}
+                  onClick={() => changeStatus("published")}
+                  leadingIcon={<Eye aria-hidden />}
+                >
+                  {statusPending ? "Working…" : "Publish again"}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="text-danger-fg"
+                  disabled={statusPending}
+                  onClick={() => changeStatus("archived")}
+                  leadingIcon={<Archive aria-hidden />}
+                >
+                  Archive
+                </Button>
+              </>
             )}
           </div>
         </div>

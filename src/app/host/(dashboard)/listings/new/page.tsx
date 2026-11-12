@@ -95,6 +95,15 @@ export default async function NewListingPage() {
       legalFirstName: facts?.legalFirstName,
       legalLastName: facts?.legalLastName,
       displayName: facts?.displayName,
+      /**
+       * The phone, which was missing here.
+       *
+       * AboutYouSchema requires it, so without it this step could never be
+       * complete — and "start at the first unfinished step" therefore sent
+       * a fully verified host back to "First, a bit about you" every time
+       * they added a listing. The number was on their profile throughout.
+       */
+      phone: facts?.phone,
     },
     verification: facts?.identityVerified
       ? {
