@@ -76,17 +76,43 @@ export const getSession = cache(async (): Promise<Session | null> => {
    * This is not a weakening: the lookup is keyed on the sub of a
    * signature-verified token. A caller still cannot choose their own roles.
    */
-  let roles = (Array.isArray(claims.app_roles) ? claims.app_roles : []) as UserRole[];
+  /**
+   * The TABLE is the authority, always — not only when the claim is empty.
+   *
+   * This read the claim and fell back to user_roles only if it came back
+   * empty. That holds while no token carries app_roles. The moment one does,
+   * the claim is a snapshot taken when the token was minted, and roles
+   * granted since are invisible until it refreshes — up to an hour later.
+   *
+   * It showed up as: an applicant is approved, the page correctly says "you
+   * are approved to host", and the button next to it bounces them straight
+   * back because the guard behind it still reads `host` as absent. The grant
+   * had happened; the token predated it. A non-empty stale claim is worse
+   * than an empty one, because it suppresses the only thing that would have
+   * corrected it.
+   *
+   * Not a weakening: the lookup is keyed on the sub of a signature-verified
+   * token, and RLS on user_roles only lets somebody read their own. A caller
+   * still cannot choose their own roles. It is one indexed read, and
+   * getSession is cached per request.
+   */
+  const { data: roleRows } = await supabase
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", userId)
+    .is("revoked_at", null);
 
-  if (roles.length === 0) {
-    const { data: roleRows } = await supabase
-      .from("user_roles")
-      .select("role")
-      .eq("user_id", userId)
-      .is("revoked_at", null);
+  const fromTable = (roleRows ?? []).map((row) => row.role as UserRole);
 
-    roles = (roleRows ?? []).map((row) => row.role as UserRole);
-  }
+  /**
+   * The claim is kept as a fallback for the opposite failure: if the read
+   * above is refused or errors, a signed claim is better than no roles at
+   * all, which would log an admin out of their own console.
+   */
+  const roles: UserRole[] =
+    fromTable.length > 0
+      ? fromTable
+      : ((Array.isArray(claims.app_roles) ? claims.app_roles : []) as UserRole[]);
 
   const accountStatus = (claims.account_status as string) ?? "active";
 

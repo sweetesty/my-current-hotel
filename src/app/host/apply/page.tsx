@@ -88,7 +88,12 @@ export default async function HostApplyPage() {
               listing up — it picks up exactly where you left off.
             </p>
             <div className="mt-4 flex flex-wrap gap-3">
-              <Button asChild>
+              {/*
+                * Explicit variants: inside a success-toned Alert the default
+                * brand green sat on a green panel and read as disabled. The
+                * accent colour separates it from the panel it sits on.
+                */}
+              <Button variant="accent" asChild>
                 <Link href="/host/listings/new">Finish your listing</Link>
               </Button>
               <Button variant="secondary" asChild>
