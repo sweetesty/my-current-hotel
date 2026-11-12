@@ -79,12 +79,36 @@ async function cmdQuery(sql) {
   console.table(await run(sql));
 }
 
+/**
+ * Tell PostgREST to re-read the schema.
+ *
+ * PostgREST caches the database schema and only reloads on this NOTIFY (or a
+ * restart). Until it does, a column or function added by a migration does not
+ * exist as far as the API is concerned — and the error it returns for one has
+ * an EMPTY message, so the app logs a bare `""` and the cause is invisible.
+ *
+ * That cost real time on `notification_outbox.read_at`: the migration applied
+ * cleanly, the column was there in psql, and every request through PostgREST
+ * failed silently. Doing it automatically after each migration means the API
+ * and the database can never disagree about what exists.
+ */
+async function reloadSchemaCache() {
+  try {
+    await run("notify pgrst, 'reload schema';");
+  } catch (e) {
+    // Not fatal: the migration itself already succeeded, and a stale cache is
+    // recoverable by running this again. Worth saying out loud, though.
+    console.warn(`  \x1b[33mschema cache reload failed: ${e.message}\x1b[0m`);
+  }
+}
+
 async function cmdFile(path) {
   const sql = readFileSync(join(root, path), "utf8");
   process.stdout.write(`  ${basename(path).padEnd(34)}`);
   try {
     await run(sql);
     console.log("\x1b[32mok\x1b[0m");
+    await reloadSchemaCache();
     return true;
   } catch (e) {
     console.log("\x1b[31mFAILED\x1b[0m");
@@ -106,6 +130,8 @@ async function cmdMigrate() {
     // so continuing would bury the real error under a cascade of noise.
     if (!ok) process.exit(1);
   }
+  // Once at the end rather than per file — a full run applies dozens.
+  await reloadSchemaCache();
   console.log("\n\x1b[32mAll migrations applied.\x1b[0m\n");
 }
 

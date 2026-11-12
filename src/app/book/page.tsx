@@ -3,8 +3,8 @@ import type { Metadata } from "next";
 
 import { Checkout } from "@/components/booking/checkout";
 import { SiteHeader } from "@/components/layout/site-header";
-import { checkUnitAvailability } from "@/lib/availability";
 import { quote } from "@/lib/pricing";
+import { getUnitAvailability } from "@/server/queries/availability";
 import { getPropertyBySlug } from "@/server/queries/properties";
 import { requireMyProfile } from "@/server/queries/profiles";
 
@@ -71,19 +71,18 @@ export default async function BookPage({ searchParams }: Props) {
   /**
    * Availability and price are recomputed here from trusted listing data. The
    * client never supplies an amount — anything it sends is treated purely as
-   * search intent. In production this step also creates the hold row, which is
-   * what the exclusion constraint checks.
+   * search intent.
+   *
+   * This used to call checkUnitAvailability(), which read the fixture map and
+   * invented host blocks from a seeded RNG. It refused free dates on real
+   * listings and let taken ones through, which is what "could not hold the
+   * dates when the dates are very much free" was. It now asks Postgres, next
+   * to the exclusion constraint that actually arbitrates overlap.
    */
-  const availability = checkUnitAvailability(
-    property,
-    unit,
-    { checkIn, checkOut },
-    { adults, children },
-    rooms,
-  );
+  const availability = await getUnitAvailability(unit.id, checkIn, checkOut, rooms);
 
   if (!availability.available) {
-    redirect(`/rooms/${property.slug}?unavailable=${availability.reason}`);
+    redirect(`/rooms/${property.slug}?unavailable=no_inventory`);
   }
 
   const breakdown = quote({ property, unit, checkIn, checkOut, adults, children, rooms });

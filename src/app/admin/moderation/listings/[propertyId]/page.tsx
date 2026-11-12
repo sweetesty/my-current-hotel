@@ -2,9 +2,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import {
-  AlertTriangle, ArrowLeft, BedDouble, Check, ExternalLink, MapPin, MessageSquareWarning, Users, X,
+  AlertTriangle, ArrowLeft, BedDouble, Check, ExternalLink, MapPin, Users, X,
 } from "lucide-react";
 
+import { ModerationDecision } from "@/components/admin/moderation-decision";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { adminNav } from "@/components/layout/admin-nav";
 import { adminTabs } from "@/components/layout/mobile-tabs";
@@ -121,17 +122,7 @@ export default async function ListingModerationDetailPage({ params }: Props) {
               Submitted {formatDate(property.createdAt, "en-GB")}
               {property.publishedAt && ` · published ${formatDate(property.publishedAt, "en-GB")}`}
             </span>
-            <div className="flex flex-wrap gap-2">
-              <Button variant="secondary" size="sm" leadingIcon={<MessageSquareWarning aria-hidden />}>
-                Request changes
-              </Button>
-              <Button variant="secondary" size="sm" className="text-danger-fg" leadingIcon={<X aria-hidden />}>
-                Reject
-              </Button>
-              <Button size="sm" leadingIcon={<Check aria-hidden />}>
-                Approve and publish
-              </Button>
-            </div>
+            <ModerationDecision propertyId={property.id} status={property.status} />
           </div>
         </Card>
 

@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { Clock, FileText, Scale, ShieldAlert } from "lucide-react";
 
+import { DisputeDecision } from "@/components/admin/dispute-decision";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { adminNav } from "@/components/layout/admin-nav";
 import { adminTabs } from "@/components/layout/mobile-tabs";
@@ -199,15 +200,24 @@ export default async function AdminDisputesPage() {
                       )}
 
                       <div className="mt-4 flex flex-wrap items-center gap-2">
-                        <Button size="sm" variant="secondary" leadingIcon={<FileText aria-hidden />}>
+                        {/*
+                          * A count, not a button.
+                          *
+                          * It looked like it opened the evidence and did
+                          * nothing — there is no document viewer behind it.
+                          * Stating the number plainly is honest; a button
+                          * that does not open anything is not.
+                          */}
+                        <span className="flex items-center gap-1.5 text-body-sm text-fg-muted">
+                          <FileText className="size-3.5" aria-hidden />
                           {d.evidenceCount} evidence file{d.evidenceCount === 1 ? "" : "s"}
-                        </Button>
+                        </span>
                         {isOpen && (
-                          <>
-                            <Button size="sm">Award to guest</Button>
-                            <Button size="sm" variant="secondary">Award to host</Button>
-                            <Button size="sm" variant="ghost">Split</Button>
-                          </>
+                          <DisputeDecision
+                            disputeId={d.id}
+                            claimMinor={d.claimMinor}
+                            currency={d.currency}
+                          />
                         )}
                         <span className="ml-auto text-body-sm text-fg-subtle">
                           Opened {formatDate(d.openedAt.slice(0, 10), "en-GB")}

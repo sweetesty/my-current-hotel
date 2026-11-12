@@ -5,9 +5,9 @@ import { CancelBooking } from "@/components/trips/cancel-booking";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { guestNav } from "@/components/layout/guest-nav";
 import { guestTabs } from "@/components/layout/mobile-tabs";
-import { getBookingByRef } from "@/lib/data/bookings";
-import { propertiesById } from "@/lib/data/properties";
-import { currentGuest } from "@/lib/data/users";
+import { getBookingByRef } from "@/server/queries/bookings";
+import { getPropertyById } from "@/server/queries/properties";
+import { requireMyProfile } from "@/server/queries/profiles";
 import { refundPreview } from "@/lib/pricing";
 
 type Props = { params: Promise<{ ref: string }> };
@@ -19,12 +19,18 @@ export const metadata: Metadata = {
 
 export default async function CancelTripPage({ params }: Props) {
   const { ref } = await params;
-  const user = currentGuest;
-  const booking = getBookingByRef(ref);
+  /**
+   * Read through RLS, not the fixture map.
+   *
+   * The fixture lookup returned nothing for a real booking reference, so this
+   * route 404'd on bookings that plainly exist.
+   */
+  const [booking, user] = await Promise.all([getBookingByRef(ref), requireMyProfile()]);
 
   if (!booking || booking.guestId !== user.id) notFound();
 
-  const property = propertiesById[booking.propertyId]!;
+  const property = await getPropertyById(booking.propertyId);
+  if (!property) notFound();
 
   /**
    * The refund is computed on the server from the policy snapshot stored on the

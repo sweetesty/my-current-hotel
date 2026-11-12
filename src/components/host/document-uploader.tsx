@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Check, CloudUpload, Lock, X } from "lucide-react";
+import { Check, CloudUpload, FileText, Lock, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -50,6 +50,36 @@ export function DocumentUploader({
   const [busy, setBusy] = React.useState(false);
   const inputRef = React.useRef<HTMLInputElement>(null);
 
+  /**
+   * The preview, held as a blob URL made from the local File.
+   *
+   * It cannot come from storage. `identity-docs` is private and the owner has
+   * INSERT, UPDATE and DELETE on their own folder but deliberately no SELECT —
+   * write-only is what makes the bucket safe for a passport scan, and reading
+   * one back is the admin reviewer's job alone (see 0040).
+   *
+   * So the preview is of the file the browser already has in hand. That is
+   * also the more honest thing to show: it confirms what you just picked is
+   * the right page and in focus, which is the question somebody actually has
+   * at this moment.
+   */
+  const [preview, setPreview] = React.useState<{ url: string; isPdf: boolean; name: string } | null>(
+    null,
+  );
+
+  /**
+   * Blob URLs are revoked when they are replaced and on unmount.
+   *
+   * Each one pins its file in memory until released — a few passport
+   * photographs retaken a few times is real memory held for the life of the
+   * tab, and the wizard is long.
+   */
+  React.useEffect(() => {
+    return () => {
+      if (preview) URL.revokeObjectURL(preview.url);
+    };
+  }, [preview]);
+
   async function upload(file: File) {
     if (!ACCEPTED.includes(file.type)) {
       toast.error("Unsupported file", { description: "JPEG, PNG, WebP or PDF only." });
@@ -85,6 +115,23 @@ export function DocumentUploader({
       return;
     }
 
+    /**
+     * The preview is set only AFTER the upload succeeds.
+     *
+     * Showing it the moment a file is chosen would mean a failed upload still
+     * left a thumbnail sitting in a tile that says "Uploaded" — which is the
+     * class of bug that produced the stuck "Uploading…" tile in the first
+     * place: the screen asserting something the server never agreed to.
+     */
+    setPreview((old) => {
+      if (old) URL.revokeObjectURL(old.url);
+      return {
+        url: URL.createObjectURL(file),
+        isPdf: file.type === "application/pdf",
+        name: file.name,
+      };
+    });
+
     onUploaded(path);
     toast.success(`${label} uploaded`);
   }
@@ -119,18 +166,43 @@ export function DocumentUploader({
               : "border-border bg-bg-subtle hover:border-border-strong",
         )}
       >
-        <span
-          className={cn(
-            "flex size-10 items-center justify-center rounded-full",
-            done ? "bg-success text-success-fg" : "bg-bg-muted text-fg-muted",
-          )}
-        >
-          {done ? <Check className="size-5" aria-hidden /> : <CloudUpload className="size-5" aria-hidden />}
-        </span>
+        {/*
+          * The preview replaces the tick, in the same box — it says more than
+          * a tick does. A PDF has no renderable thumbnail, so it gets a plain
+          * document mark and its filename rather than a broken image frame.
+          */}
+        {preview && !busy ? (
+          preview.isPdf ? (
+            <span className="flex size-16 items-center justify-center rounded-md bg-bg-muted text-fg-muted">
+              <FileText className="size-7" aria-hidden />
+            </span>
+          ) : (
+            <img
+              src={preview.url}
+              alt={`${label} you uploaded`}
+              className="size-16 rounded-md object-cover ring-1 ring-border"
+            />
+          )
+        ) : (
+          <span
+            className={cn(
+              "flex size-10 items-center justify-center rounded-full",
+              done ? "bg-success text-success-fg" : "bg-bg-muted text-fg-muted",
+            )}
+          >
+            {done ? <Check className="size-5" aria-hidden /> : <CloudUpload className="size-5" aria-hidden />}
+          </span>
+        )}
 
         <span className="text-body font-medium text-fg">{label}</span>
-        <span className="text-body-sm text-fg-muted">
-          {busy ? "Uploading…" : done ? "Uploaded · tap to replace" : hint}
+        <span className="max-w-full truncate text-body-sm text-fg-muted">
+          {busy
+            ? "Uploading…"
+            : preview
+              ? `${preview.name} · tap to replace`
+              : done
+                ? "Uploaded · tap to replace"
+                : hint}
         </span>
       </button>
 

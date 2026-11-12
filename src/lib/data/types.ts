@@ -34,6 +34,15 @@ export type User = {
   accountStatus: AccountStatus;
   identityStatus: VerificationStatus;
   emailVerifiedAt?: string;
+  /**
+   * When the phone number was PROVEN, not when it was typed in.
+   *
+   * Separate from `phone` because the badge beside it used to read
+   * `user.phone ? "Verified" : "Not added"` — so entering any string at all
+   * awarded a verification nobody had earned. A trigger clears this whenever
+   * the number changes (0047).
+   */
+  phoneVerifiedAt?: string;
   countryCode: string;
   city?: string;
   preferredCurrency: CurrencyCode;
@@ -266,8 +275,29 @@ export type Booking = {
   cancellationReason?: string;
   refundMinor?: number;
   holdExpiresAt?: string;
+  /** When an unanswered request-to-book expires on its own. */
+  hostRespondBy?: string;
   /** Assigned physical room, shown to the host on the arrival list. */
   instanceLabel?: string;
+
+  /**
+   * Denormalised listing details, populated by the bookings query.
+   *
+   * Optional because the fixture bookings do not carry them. Components read
+   * these instead of looking the property up in `propertiesById`, which is a
+   * fixture map and returns undefined for a real booking.
+   */
+  propertySlug?: string;
+  propertyTitle?: string;
+  propertyCity?: string;
+  propertyCountry?: string;
+  propertyNeighbourhood?: string;
+  propertyCheckOutBy?: string;
+  propertyPhotoUrl?: string;
+  propertyPhotoAlt?: string;
+  unitName?: string;
+  hostGivenName?: string;
+  hostAvatarUrl?: string;
 };
 
 /* ----------------------------------------------------------------- reviews */

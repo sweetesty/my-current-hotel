@@ -9,10 +9,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Alert } from "@/components/ui/feedback";
-import { bookingsForProperty } from "@/lib/data/bookings";
 import { destinations } from "@/lib/data/destinations";
-import { properties } from "@/lib/data/properties";
-import { users } from "@/lib/data/users";
+import { countryName } from "@/lib/countries";
+import { getAllBookings, getAllProperties, getAllUsers } from "@/server/queries/admin";
 import { formatMoney } from "@/lib/format";
 import { requireMyProfile } from "@/server/queries/profiles";
 
@@ -44,10 +43,31 @@ export default async function AdminCountriesPage() {
     }
   >();
 
+  /**
+   * Real listings and bookings.
+   *
+   * Every market figure on this page came from the property, booking and
+   * user FIXTURES — so an admin judging where supply is thin was reading
+   * about a catalogue that does not exist.
+   */
+  const [properties, allBookings, users] = await Promise.all([
+    getAllProperties(1000),
+    getAllBookings(1000),
+    getAllUsers(1000),
+  ]);
+
+  // Bookings grouped by property, so the loop below is not N queries.
+  const bookingsByProperty = new Map<string, typeof allBookings>();
+  for (const b of allBookings) {
+    const list = bookingsByProperty.get(b.propertyId) ?? [];
+    list.push(b);
+    bookingsByProperty.set(b.propertyId, list);
+  }
+
   for (const p of properties) {
     const entry = byCountry.get(p.countryCode) ?? {
       code: p.countryCode,
-      country: p.country,
+      country: countryName(p.countryCode),
       currency: p.currency,
       listings: 0,
       published: 0,
@@ -62,7 +82,7 @@ export default async function AdminCountriesPage() {
     entry.hosts.add(p.hostId);
     entry.cities.add(p.city);
 
-    for (const b of bookingsForProperty(p.id)) {
+    for (const b of bookingsByProperty.get(p.id) ?? []) {
       entry.bookings += 1;
       entry.grossMinor += b.totalMinor;
     }

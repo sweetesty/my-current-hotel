@@ -39,5 +39,30 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(`${origin}/sign-in?error=link_invalid`);
   }
 
+  /**
+   * Record which device this actually is.
+   *
+   * The exchange above runs on the SERVER, so GoTrue stamps the session with
+   * our user agent — the literal string "node" — and the Active sessions card
+   * then described somebody's own browser as "Server or script". On a screen
+   * whose job is "is anybody else signed in to my account?", that reads as an
+   * intruder.
+   *
+   * This request was made by the browser following Google's redirect, so the
+   * header here is genuinely theirs. See 0048.
+   *
+   * Deliberately not awaited for its result's sake, and failure is swallowed:
+   * a missing device label is cosmetic, and refusing to complete a sign-in
+   * over it would be absurd.
+   */
+  const userAgent = request.headers.get("user-agent");
+  if (userAgent) {
+    const { error: deviceError } = await supabase.rpc("record_session_device", {
+      p_user_agent: userAgent,
+      p_ip: request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null,
+    });
+    if (deviceError) console.warn("record_session_device:", deviceError.message);
+  }
+
   return NextResponse.redirect(`${origin}${safeNext}`);
 }

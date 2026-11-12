@@ -1,7 +1,8 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { BadgeCheck, FileText, ShieldAlert, ShieldCheck } from "lucide-react";
+import { BadgeCheck, FileText, ShieldAlert } from "lucide-react";
 
+import { IdentityDecision } from "@/components/admin/user-actions";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { adminNav } from "@/components/layout/admin-nav";
 import { adminTabs } from "@/components/layout/mobile-tabs";
@@ -118,9 +119,7 @@ export default async function HostVerificationPage() {
                       <Button size="sm" variant="secondary" leadingIcon={<FileText aria-hidden />} asChild>
                         <Link href={`/admin/users/${u.id}`}>Review documents</Link>
                       </Button>
-                      <Button size="sm" leadingIcon={<ShieldCheck aria-hidden />}>
-                        Approve
-                      </Button>
+                      <IdentityDecision userId={u.id} />
                     </div>
                   </li>
                 );

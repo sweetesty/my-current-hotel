@@ -37,13 +37,23 @@ export function DateRangeCalendar({
   minNights = 1,
   months = 2,
   className,
+  blockedDates,
 }: {
   value: DateRangeValue;
   onChange: (value: DateRangeValue) => void;
   minNights?: number;
   months?: number;
   className?: string;
+  /**
+   * Nights on which every instance of the unit is taken, as ISO dates.
+   *
+   * Supplied by the server from public.unit_blocked_dates (0043). Omitted
+   * where the calendar is a plain search field with no unit chosen yet — a
+   * date cannot be unavailable until you know which room you mean.
+   */
+  blockedDates?: string[];
 }) {
+  const blocked = React.useMemo(() => new Set(blockedDates ?? []), [blockedDates]);
   const today = React.useMemo(() => new Date(), []);
   const todayIso = toISODate(today);
 
@@ -130,7 +140,21 @@ export function DateRangeCalendar({
       </div>
 
       <div
-        className={cn("grid gap-8", months === 2 ? "sm:grid-cols-2" : "grid-cols-1")}
+        /*
+         * Two months only when there is room for two.
+         *
+         * The breakpoint is `sm`, which is the WINDOW's width and says
+         * nothing about the space this panel actually has — inside a popover
+         * anchored to the sidebar, a 640px-wide window happily asks for two
+         * months it cannot fit, and the first one gets cut off at the screen
+         * edge. `min-w-0` lets each month shrink instead of forcing the grid
+         * wider than its container, and the `lg` breakpoint only commits to
+         * two columns once the panel can hold them.
+         */
+        className={cn(
+          "grid gap-8 [&>*]:min-w-0",
+          months === 2 ? "grid-cols-1 lg:grid-cols-2" : "grid-cols-1",
+        )}
         onKeyDown={onKeyDown}
         onMouseLeave={() => setHovered(null)}
       >
@@ -163,7 +187,17 @@ export function DateRangeCalendar({
                         const isStart = day.iso === value.checkIn;
                         const isEnd = day.iso === value.checkOut;
                         const between = inRange(day.iso);
-                        const disabled = day.isPast || !day.inMonth;
+                        /**
+                         * Taken nights are refused here rather than at the
+                         * payment step.
+                         *
+                         * "Dates that are not free should be greyed out" —
+                         * they never were, because the old availability engine
+                         * invented its blocks from a seeded RNG and knew
+                         * nothing about real bookings.
+                         */
+                        const isBlocked = blocked.has(day.iso);
+                        const disabled = day.isPast || isBlocked || !day.inMonth;
 
                         return (
                           <td key={day.iso} className="p-0">
@@ -172,8 +206,12 @@ export function DateRangeCalendar({
                                 type="button"
                                 role="gridcell"
                                 tabIndex={day.iso === focused ? 0 : -1}
-                                disabled={day.isPast}
-                                aria-label={formatDate(day.iso, "en-GB", "long")}
+                                disabled={day.isPast || isBlocked}
+                                aria-label={
+                                  isBlocked
+                                    ? `${formatDate(day.iso, "en-GB", "long")} — not available`
+                                    : formatDate(day.iso, "en-GB", "long")
+                                }
                                 aria-selected={isStart || isEnd}
                                 onFocus={() => setFocused(day.iso)}
                                 onMouseEnter={() => setHovered(day.iso)}

@@ -10,16 +10,17 @@ import { PropertyCard } from "@/components/property/property-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/feedback";
-import { wishlists } from "@/lib/data/messaging";
-import { propertiesById } from "@/lib/data/properties";
-import { currentGuest } from "@/lib/data/users";
+import { getGuestBadges } from "@/server/queries/badges";
+import { getPropertiesByIds } from "@/server/queries/properties";
+import { requireMyProfile } from "@/server/queries/profiles";
+import { getMyWishlist } from "@/server/queries/wishlists";
 import { formatDate } from "@/lib/format";
 
 type Props = { params: Promise<{ listId: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { listId } = await params;
-  const list = wishlists.find((w) => w.id === listId);
+  const list = await getMyWishlist(listId);
   return {
     title: list ? list.name : "List not found",
     robots: { index: false, follow: false },
@@ -35,28 +36,41 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
  */
 export default async function WishlistPage({ params }: Props) {
   const { listId } = await params;
-  const user = currentGuest;
 
-  const list = wishlists.find((w) => w.id === listId);
+  const user = await requireMyProfile();
+  const list = await getMyWishlist(listId);
+
+  /**
+   * Not found covers "does not exist" AND "not yours".
+   *
+   * RLS on `wishlists` returns nothing for another person's list, so the two
+   * cases are already indistinguishable here — which is the behaviour we
+   * want. The explicit ownership check that used to sit below became
+   * redundant the moment this stopped reading a fixture array that contained
+   * everybody's lists at once.
+   */
   if (!list) notFound();
 
-  const isOwner = list.userId === user.id;
-  if (!isOwner && !list.isPublic) notFound();
+  /**
+   * Full listings for the saved ids, in one query.
+   *
+   * Saved properties that have since been unpublished or deleted are dropped
+   * rather than rendered as broken cards — RLS simply does not return them —
+   * and the difference in counts is what tells the guest some are gone.
+   */
+  const [saved, badges] = await Promise.all([
+    getPropertiesByIds(list.properties.map((p) => p.id)),
+    getGuestBadges(user.id),
+  ]);
 
-  // Saved properties that have since been unpublished are dropped rather than
-  // rendered as broken cards — a listing can be removed after you save it.
-  const saved = list.propertyIds
-    .map((id) => propertiesById[id])
-    .filter((p): p is NonNullable<typeof p> => Boolean(p));
-
-  const unavailable = list.propertyIds.length - saved.length;
+  const unavailable = list.properties.length - saved.length;
 
   return (
     <DashboardShell
       user={user}
       role="guest"
-      tabs={guestTabs(user.id)}
-      groups={guestNav(user.id)}
+      tabs={guestTabs(user.id, { messages: badges.messages })}
+      groups={guestNav(user.id, badges)}
       title={list.name}
       subtitle={`${saved.length} saved · created ${formatDate(list.createdAt, "en-GB")}`}
     >

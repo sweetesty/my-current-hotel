@@ -10,25 +10,32 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
 import { SafeImage } from "@/components/ui/safe-image";
-import { wishlistsFor } from "@/lib/data/messaging";
-import { propertiesById } from "@/lib/data/properties";
-import { currentGuest } from "@/lib/data/users";
+import { getGuestBadges } from "@/server/queries/badges";
+import { requireMyProfile } from "@/server/queries/profiles";
+import { getMyWishlists } from "@/server/queries/wishlists";
 import { formatDate, formatMoney } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Saved", robots: { index: false, follow: false } };
 
-export default function WishlistsPage() {
-  const user = currentGuest;
-  const lists = wishlistsFor(user.id);
+export default async function WishlistsPage() {
+  /**
+   * The caller's own lists, through RLS.
+   *
+   * This read `wishlistsFor(currentGuest.id)` — a hardcoded fixture person —
+   * so a brand-new account opened Saved and found three lists and eight
+   * properties belonging to somebody who does not exist.
+   */
+  const user = await requireMyProfile();
+  const [lists, badges] = await Promise.all([getMyWishlists(), getGuestBadges(user.id)]);
 
   return (
     <DashboardShell
       user={user}
       role="guest"
-      tabs={guestTabs(user.id)}
-      groups={guestNav(user.id)}
+      tabs={guestTabs(user.id, { messages: badges.messages })}
+      groups={guestNav(user.id, badges)}
       title="Saved places"
-      subtitle={`${lists.length} list${lists.length === 1 ? "" : "s"} · ${lists.reduce((n, l) => n + l.propertyIds.length, 0)} properties`}
+      subtitle={`${lists.length} list${lists.length === 1 ? "" : "s"} · ${lists.reduce((n, l) => n + l.properties.length, 0)} propert${lists.reduce((n, l) => n + l.properties.length, 0) === 1 ? "y" : "ies"}`}
       actions={
         <Button leadingIcon={<Plus aria-hidden />} asChild>
           <Link href="/wishlists/new">New list</Link>
@@ -45,11 +52,17 @@ export default function WishlistsPage() {
       ) : (
         <ul className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
           {lists.map((list) => {
-            const props = list.propertyIds
-              .map((id) => propertiesById[id])
-              .filter((p): p is NonNullable<typeof p> => !!p);
-            const cheapest = props.length
-              ? props.reduce((min, p) => (p.minNightlyMinor < min.minNightlyMinor ? p : min))
+            const props = list.properties;
+            /*
+             * The cheapest saved place, for the "From ₦x a night" line.
+             *
+             * A property with no active room prices at 0, which would always
+             * win this comparison and advertise a free stay — so those are
+             * excluded rather than ranked.
+             */
+            const priced = props.filter((p) => p.minNightlyMinor > 0);
+            const cheapest = priced.length
+              ? priced.reduce((min, p) => (p.minNightlyMinor < min.minNightlyMinor ? p : min))
               : null;
 
             return (
@@ -62,9 +75,9 @@ export default function WishlistsPage() {
                         key={p.id}
                         className={`relative ${i === 0 ? "col-span-2 row-span-2" : ""}`}
                       >
-                        {p.photos[0] && (
+                        {p.photoUrl && (
                           <SafeImage
-                            src={p.photos[0].url}
+                            src={p.photoUrl}
                             alt=""
                             fill
                             sizes="(max-width: 640px) 100vw, 33vw"
@@ -95,7 +108,7 @@ export default function WishlistsPage() {
 
                     <p className="mt-1 text-body-sm text-fg-muted tnum">
                       {props.length} {props.length === 1 ? "place" : "places"} · saved{" "}
-                      {formatDate(list.createdAt.slice(0, 10), "en-GB")}
+                      {formatDate(list.createdAt, "en-GB")}
                     </p>
 
                     {cheapest && (

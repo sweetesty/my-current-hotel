@@ -7,23 +7,38 @@ import { BookingStatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { SafeImage } from "@/components/ui/safe-image";
-import { propertiesById } from "@/lib/data/properties";
 import { CANCELLATION_POLICIES } from "@/lib/data/taxonomy";
-import { usersById } from "@/lib/data/users";
 import type { Booking } from "@/lib/data/types";
 import { formatDate, formatDateRange, formatMoney, parseDate } from "@/lib/format";
 import { freeCancellationUntil } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
 
+/**
+ * Nights until check-in.
+ *
+ * Measured from TODAY. It was pinned to a literal `new Date(2026, 10, 2)`,
+ * so every "in N days" on the card counted from a fixed date in the past and
+ * drifted further out of true with each day that passed.
+ */
 function daysUntil(iso: string) {
-  const diff = parseDate(iso).getTime() - new Date(2026, 10, 2).getTime();
-  return Math.ceil(diff / 86_400_000);
+  const today = new Date();
+  const midnight = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  return Math.ceil((parseDate(iso).getTime() - midnight.getTime()) / 86_400_000);
 }
 
 export function TripCard({ booking }: { booking: Booking }) {
-  const property = propertiesById[booking.propertyId]!;
-  const unit = property.units.find((u) => u.id === booking.unitId)!;
-  const host = usersById[booking.hostId]!;
+  /**
+   * The listing details come WITH the booking now.
+   *
+   * This read `propertiesById[booking.propertyId]` — the fixture map — which
+   * returns undefined for a real booking, so the page crashed on
+   * `property.units` before rendering anything. The bookings query embeds
+   * what the card prints; see the note on SELECT in server/queries/bookings.
+   *
+   * Each value falls back rather than asserting with `!`. A booking whose
+   * listing has since been archived should still show the trip the guest paid
+   * for, not take the page down.
+   */
   const policy = CANCELLATION_POLICIES[booking.cancellationTier];
   const freeCancel = freeCancellationUntil(booking.cancellationTier, booking.checkIn);
 
@@ -40,10 +55,10 @@ export function TripCard({ booking }: { booking: Booking }) {
     <Card className={cn("overflow-hidden", isCancelled && "opacity-80")}>
       <div className="flex flex-col sm:flex-row">
         <div className="relative aspect-[4/3] w-full shrink-0 bg-bg-muted sm:aspect-auto sm:h-auto sm:w-56">
-          {property.photos[0] && (
+          {booking.propertyPhotoUrl && (
             <SafeImage
-              src={property.photos[0].url}
-              alt={property.photos[0].alt}
+              src={booking.propertyPhotoUrl}
+              alt={booking.propertyPhotoAlt ?? ""}
               fill
               sizes="(max-width: 640px) 100vw, 224px"
               className={cn("object-cover", isCancelled && "grayscale")}
@@ -66,13 +81,13 @@ export function TripCard({ booking }: { booking: Booking }) {
               </div>
               <h3 className="text-h3">
                 <Link href={`/trips/${booking.ref}`} className="hover:text-brand">
-                  {property.title}
+                  {booking.propertyTitle ?? "Your stay"}
                 </Link>
               </h3>
               <p className="mt-1 flex items-center gap-1.5 text-body-sm text-fg-muted">
                 <MapPin className="size-3.5" aria-hidden />
-                {property.neighbourhood ? `${property.neighbourhood}, ` : ""}
-                {property.city}, {property.country}
+                {booking.propertyNeighbourhood ? `${booking.propertyNeighbourhood}, ` : ""}
+                {[booking.propertyCity, booking.propertyCountry].filter(Boolean).join(", ")}
               </p>
             </div>
 
@@ -107,7 +122,7 @@ export function TripCard({ booking }: { booking: Booking }) {
             </div>
             <div>
               <dt className="text-fg-muted">Room</dt>
-              <dd className="font-medium text-fg">{unit.name}</dd>
+              <dd className="font-medium text-fg">{booking.unitName ?? "Room"}</dd>
             </div>
           </dl>
 
@@ -123,7 +138,7 @@ export function TripCard({ booking }: { booking: Booking }) {
           {isStaying && (
             <p className="mt-4 flex items-center gap-2 rounded-lg bg-success-bg px-3 py-2 text-body-sm font-medium text-success-fg">
               <KeyRound className="size-3.5 shrink-0" aria-hidden />
-              Checking out {formatDate(booking.checkOut, "en-GB")} by {property.checkOutBy}
+              Checking out {formatDate(booking.checkOut, "en-GB")} by {booking.propertyCheckOutBy ?? "11:00"}
             </p>
           )}
 
@@ -141,7 +156,7 @@ export function TripCard({ booking }: { booking: Booking }) {
             </Button>
 
             <Button size="sm" variant="ghost" asChild leadingIcon={<MessageSquare aria-hidden />}>
-              <Link href={`/messages?booking=${booking.id}`}>Message {host.givenName}</Link>
+              <Link href={`/messages?booking=${booking.id}`}>Message {booking.hostGivenName ?? "your host"}</Link>
             </Button>
 
             {isPast && (

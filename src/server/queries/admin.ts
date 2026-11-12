@@ -4,7 +4,8 @@ import { cache } from "react";
 
 import type { Booking, DisputeStatus, PayoutStatus, Property, User } from "@/lib/data/types";
 import type { CurrencyCode } from "@/lib/format";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createServiceClient } from "@/lib/supabase/server";
+import { avatarUrl } from "@/lib/storage";
 
 /**
  * Platform-wide reads, for the admin console.
@@ -78,7 +79,7 @@ export const getAllUsers = cache(async (limit = 200): Promise<AdminUser[]> => {
     displayName: (row.display_name ?? "Unnamed") as string,
     givenName: (row.given_name ?? "") as string,
     familyName: (row.family_name ?? "") as string,
-    avatarUrl: (row.avatar_path ?? undefined) as string | undefined,
+    avatarUrl: avatarUrl(row.avatar_path as string | null) || undefined,
     city: (row.city ?? undefined) as string | undefined,
     countryCode: (row.country_code ?? "NG") as string,
     identityStatus: (row.identity_status ?? "unverified") as User["identityStatus"],
@@ -405,7 +406,10 @@ export const getAllDisputes = cache(async (limit = 100) => {
   const { data, error } = await supabase
     .from("disputes")
     .select("*")
-    .order("created_at", { ascending: false })
+    // opened_at, not created_at. The table records WHEN THE CLAIM WAS MADE,
+    // which is the clock the SLA runs against; there is no created_at and
+    // ordering by one took the whole admin disputes page down.
+    .order("opened_at", { ascending: false })
     .limit(limit);
 
   if (error) throw new Error(`getAllDisputes: ${error.message}`);
@@ -481,3 +485,122 @@ export const getAllPayouts = cache(async (limit = 200) => {
     };
   });
 });
+
+/**
+ * Published review ratings, for the analytics page.
+ *
+ * That page averaged the REVIEW FIXTURES while its own subtitle promised
+ * "everything below is computed from booking rows — no figure here is
+ * hard-coded". One honest sentence over a screen of invented numbers is
+ * worse than no sentence.
+ */
+export const getReviewStats = cache(async (): Promise<{ count: number; average: number }> => {
+  const supabase = await createClient();
+
+  const { data, error } = await supabase
+    .from("reviews")
+    .select("rating_overall")
+    .eq("status", "published")
+    .limit(5000);
+
+  if (error) {
+    console.error("getReviewStats:", error.message);
+    return { count: 0, average: 0 };
+  }
+
+  const rows = data ?? [];
+  const total = rows.reduce((sum, r) => sum + Number(r.rating_overall ?? 0), 0);
+
+  return { count: rows.length, average: rows.length ? total / rows.length : 0 };
+});
+
+/**
+ * Which providers each account signs in with.
+ *
+ * The admin user list drew an envelope beside every account, which reads as
+ * a statement about how that person signs in and was really just a decorative
+ * icon. Some of them have no password at all.
+ */
+export const getSignInMethods = cache(
+  async (userIds: string[]): Promise<Record<string, string[]>> => {
+    if (userIds.length === 0) return {};
+
+    const supabase = await createClient();
+
+    const { data, error } = await supabase.rpc("sign_in_methods", {
+      p_user_ids: userIds.slice(0, 500),
+    });
+
+    if (error) {
+      // Not fatal: the list is still useful without the badges.
+      console.error("getSignInMethods:", error.message);
+      return {};
+    }
+
+    const out: Record<string, string[]> = {};
+    /* eslint-disable @typescript-eslint/no-explicit-any */
+    for (const row of (data ?? []) as any[]) {
+      out[row.user_id as string] = (row.providers as string[]) ?? [];
+    }
+    return out;
+  },
+);
+
+/**
+ * One person's email and phone, for the admin detail page.
+ *
+ * getAllUsers deliberately returns an empty email: it reads `profiles`, which
+ * has no email column at all — the address lives in auth.users and needs the
+ * service key. That is the right call for a list of two hundred people, and
+ * the note there says the screens that need one address should ask for one.
+ * Nothing ever did, so the detail page rendered an envelope icon beside an
+ * empty string, which reads as a missing address rather than an unfetched one.
+ *
+ * Admin-gated through the database, not through this process believing it is
+ * an admin.
+ */
+export const getUserContact = cache(
+  async (
+    userId: string,
+  ): Promise<{ email: string | null; confirmedAt: string | null; roles: string[] }> => {
+    const supabase = await createClient();
+
+    const { data: isAdmin } = await supabase.rpc("is_admin_caller");
+    if (!isAdmin) return { email: null, confirmedAt: null, roles: [] };
+
+    /**
+     * The roles have to come from here too.
+     *
+     * getPublicProfile — which this page uses for everything else — selects
+     * from the public view and does NOT include roles, so `user.roles` was
+     * always empty. Two visible consequences: the role switches rendered
+     * unchecked however many roles somebody held, so a grant that genuinely
+     * succeeded looked like it had failed; and `isHost` was always false, so
+     * a host's listings section never appeared on their own admin page.
+     *
+     * RLS on user_roles allows an admin to read anybody's, so this is the
+     * caller's own client rather than the service key.
+     */
+    const { data: roleRows } = await supabase
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", userId)
+      .is("revoked_at", null);
+
+    const roles = (roleRows ?? []).map((row) => row.role as string);
+
+    const service = createServiceClient();
+    const { data, error } = await service.auth.admin.getUserById(userId);
+
+    if (error) {
+      console.error("getUserContact:", error.message);
+      return { email: null, confirmedAt: null, roles };
+    }
+
+    return {
+      email: data?.user?.email ?? null,
+      confirmedAt: data?.user?.email_confirmed_at ?? null,
+      roles,
+    };
+  },
+);

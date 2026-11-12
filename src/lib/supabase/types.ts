@@ -1402,12 +1402,64 @@ export type Database = {
           },
         ]
       }
+      booking_transfer_claims: {
+        Row: {
+          bank_reference: string | null
+          booking_id: string
+          claimed_amount_minor: number
+          claimed_currency: string
+          created_at: string
+          guest_id: string
+          id: string
+          note: string | null
+          proof_path: string
+          review_note: string | null
+          reviewed_at: string | null
+          reviewed_by: string | null
+          sender_name: string | null
+          status: Database["public"]["Enums"]["transfer_claim_status"]
+        }
+        Insert: {
+          bank_reference?: string | null
+          booking_id?: string
+          claimed_amount_minor?: number
+          claimed_currency?: string
+          created_at?: string
+          guest_id?: string
+          id?: string
+          note?: string | null
+          proof_path?: string
+          review_note?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          sender_name?: string | null
+          status?: Database["public"]["Enums"]["transfer_claim_status"]
+        }
+        Update: {
+          bank_reference?: string | null
+          booking_id?: string
+          claimed_amount_minor?: number
+          claimed_currency?: string
+          created_at?: string
+          guest_id?: string
+          id?: string
+          note?: string | null
+          proof_path?: string
+          review_note?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          sender_name?: string | null
+          status?: Database["public"]["Enums"]["transfer_claim_status"]
+        }
+        Relationships: []
+      }
       notification_outbox: {
         Row: {
           attempts: number
           channel: Database["public"]["Enums"]["notification_channel"]
           created_at: string
           dedupe_key: string | null
+          read_at: string | null
           event_key: string
           failed_at: string | null
           id: number
@@ -1422,6 +1474,7 @@ export type Database = {
           channel: Database["public"]["Enums"]["notification_channel"]
           created_at?: string
           dedupe_key?: string | null
+          read_at?: string | null
           event_key: string
           failed_at?: string | null
           id?: number
@@ -1436,6 +1489,7 @@ export type Database = {
           channel?: Database["public"]["Enums"]["notification_channel"]
           created_at?: string
           dedupe_key?: string | null
+          read_at?: string | null
           event_key?: string
           failed_at?: string | null
           id?: number
@@ -3529,6 +3583,22 @@ export type Database = {
       }
     }
     Views: {
+      expired_with_payment_attempts: {
+        Row: {
+          booked_at: string | null
+          booking_ref: string | null
+          charge_currency: string | null
+          guest_id: string | null
+          payment_attempt_status: string | null
+          payment_attempted_at: string | null
+          payment_status: string | null
+          provider: string | null
+          provider_reference: string | null
+          status: string | null
+          total_minor: number | null
+        }
+        Relationships: []
+      }
       geography_columns: {
         Row: {
           coord_dimension: number | null
@@ -4300,6 +4370,137 @@ export type Database = {
         }
       }
       set_photo_cover: { Args: { p_photo_id: string }; Returns: undefined }
+      decide_booking_request: {
+        Args: { p_booking_ref: string; p_accept: boolean; p_note?: string }
+        Returns: Json
+      }
+      set_calendar_nights: {
+        Args: {
+          p_unit_id: string
+          p_dates: string[]
+          p_available?: boolean
+          p_nightly_minor?: number
+          p_min_nights?: number
+          p_note?: string
+        }
+        Returns: number
+      }
+      host_calendar: {
+        Args: { p_unit_id: string; p_from: string; p_to: string }
+        Returns: {
+          date: string
+          is_available: boolean
+          nightly_minor: number
+          min_nights: number
+          booked_count: number
+          total_instances: number
+          note: string | null
+        }[]
+      }
+      export_my_data: {
+        Args: Record<string, never>
+        Returns: Json
+      }
+      request_account_deletion: {
+        Args: { p_cancel?: boolean }
+        Returns: string | null
+      }
+      sign_in_methods: {
+        Args: { p_user_ids: string[] }
+        Returns: { user_id: string; providers: string[] }[]
+      }
+      my_sign_in_methods: {
+        Args: Record<string, never>
+        Returns: string[]
+      }
+      notify_user: {
+        Args: { p_user: string; p_event_key: string; p_payload: Json }
+        Returns: undefined
+      }
+      set_fee_rules: {
+        Args: {
+          p_commission_bps: number
+          p_service_fee_bps: number
+          p_scope?: string
+          p_scope_ref?: string
+        }
+        Returns: Json
+      }
+      set_account_status: {
+        Args: { p_user: string; p_status: string; p_reason?: string }
+        Returns: undefined
+      }
+      set_identity_status: {
+        Args: { p_user: string; p_status: string; p_reason?: string }
+        Returns: undefined
+      }
+      upsert_amenity: {
+        Args: {
+          p_key: string
+          p_name: string
+          p_group_key: string
+          p_icon?: string
+          p_is_filterable?: boolean
+          p_is_highlight?: boolean
+          p_is_active?: boolean
+        }
+        Returns: Json
+      }
+      upsert_property_type: {
+        Args: {
+          p_key: string
+          p_name: string
+          p_category: string
+          p_description?: string
+          p_icon?: string
+          p_is_active?: boolean
+        }
+        Returns: Json
+      }
+      set_taxonomy_active: {
+        Args: { p_kind: string; p_key: string; p_active: boolean }
+        Returns: undefined
+      }
+      resolve_dispute: {
+        Args: {
+          p_dispute_id: string
+          p_outcome: string
+          p_amount_minor?: number
+          p_note?: string
+        }
+        Returns: Json
+      }
+      my_saved_cards: {
+        Args: Record<string, never>
+        Returns: {
+          authorization_code: string
+          brand: string | null
+          last4: string | null
+          bank: string | null
+          last_used_at: string | null
+        }[]
+      }
+      forget_saved_card: {
+        Args: { p_authorization_code: string }
+        Returns: number
+      }
+      set_user_role: {
+        Args: { p_user: string; p_role: string; p_grant?: boolean }
+        Returns: undefined
+      }
+      booking_balance_due: {
+        Args: { p_booking_ref: string }
+        Returns: number
+      }
+      settle_booking_balance: {
+        Args: {
+          p_channel?: string
+          p_paid_at?: string
+          p_payment_id: string
+          p_provider_fee_minor?: number
+        }
+        Returns: undefined
+      }
       settle_booking_payment: {
         Args: {
           p_authorization_code?: string
@@ -4995,6 +5196,77 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      mark_notifications_read: {
+        Args: { p_ids?: number[] | null }
+        Returns: number
+      }
+      revoke_my_session: {
+        Args: { p_session_id: string }
+        Returns: boolean
+      }
+      submit_transfer_claim: {
+        Args: {
+          p_bank_reference?: string | null
+          p_booking_ref: string
+          p_claimed_amount_minor: number
+          p_note?: string | null
+          p_proof_path: string
+          p_sender_name?: string | null
+        }
+        Returns: string
+      }
+      decide_transfer_claim: {
+        Args: { p_approve: boolean; p_claim_id: string; p_note?: string | null }
+        Returns: string
+      }
+      share_listing: {
+        Args: { p_property_id: string; p_thread_id: string }
+        Returns: string
+      }
+      is_admin_caller: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
+      refund_booking_payment: {
+        Args: {
+          p_amount_minor?: number | null
+          p_payment_id: string
+          p_provider_reference?: string | null
+          p_reason?: string | null
+        }
+        Returns: number
+      }
+      record_session_device: {
+        Args: { p_ip?: string | null; p_user_agent: string }
+        Returns: undefined
+      }
+      prune_session_devices: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
+      my_sessions: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          created_at: string
+          id: string
+          ip: string | null
+          device_recorded: boolean
+          is_current: boolean
+          last_seen_at: string
+          user_agent: string | null
+        }[]
+      }
+      unit_availability: {
+        Args: { p_check_in: string; p_check_out: string; p_unit_id: string }
+        Returns: {
+          instances_left: number
+          total_instances: number
+        }[]
+      }
+      unit_blocked_dates: {
+        Args: { p_from: string; p_to: string; p_unit_id: string }
+        Returns: string[]
+      }
       update_unit: {
         Args: { p_patch: Json; p_unit_id: string }
         Returns: {
@@ -5116,6 +5388,7 @@ export type Database = {
         | "admin_moderator"
         | "admin_finance"
         | "admin_super"
+      transfer_claim_status: "pending" | "verified" | "rejected"
       verification_status:
         | "unverified"
         | "pending"

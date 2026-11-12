@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { ArrowLeft, Info, Plus } from "lucide-react";
 
+import { AddTaxonomyButton, TaxonomyEditor } from "@/components/admin/taxonomy-editor";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { adminNav } from "@/components/layout/admin-nav";
 import { adminTabs } from "@/components/layout/mobile-tabs";
@@ -9,7 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Alert } from "@/components/ui/feedback";
-import { properties } from "@/lib/data/properties";
+import { getTaxonomyUsage } from "@/server/queries/taxonomy-usage";
 import { PROPERTY_CATEGORIES, PROPERTY_TYPES } from "@/lib/data/taxonomy";
 import { requireMyProfile } from "@/server/queries/profiles";
 
@@ -30,12 +31,14 @@ export const metadata: Metadata = {
 export default async function AdminPropertyTypesPage() {
   const admin = await requireMyProfile();
 
-  const usage = new Map<string, number>();
-  const live = new Map<string, number>();
-  for (const p of properties) {
-    usage.set(p.propertyType, (usage.get(p.propertyType) ?? 0) + 1);
-    if (p.status === "published") live.set(p.propertyType, (live.get(p.propertyType) ?? 0) + 1);
-  }
+  // Counted from real listings; this used to walk the property fixtures.
+  const { propertyTypes } = await getTaxonomyUsage();
+  const usage = new Map<string, number>(
+    Object.entries(propertyTypes).map(([key, v]) => [key, v.total]),
+  );
+  const live = new Map<string, number>(
+    Object.entries(propertyTypes).map(([key, v]) => [key, v.published]),
+  );
 
   return (
     <DashboardShell
@@ -46,9 +49,7 @@ export default async function AdminPropertyTypesPage() {
       title="Property types"
       subtitle={`${PROPERTY_TYPES.length} types across ${PROPERTY_CATEGORIES.length} categories`}
       actions={
-        <Button size="sm" leadingIcon={<Plus aria-hidden />}>
-          Add type
-        </Button>
+        <AddTaxonomyButton kind="property_type" groups={[]} label="Add type" />
       }
     >
       <div className="space-y-5">
@@ -108,7 +109,11 @@ export default async function AdminPropertyTypesPage() {
                             )}
                           </td>
                           <td className="px-5 py-3 text-right">
-                            <Button size="sm" variant="ghost">Edit</Button>
+                            <TaxonomyEditor
+                              kind="property_type"
+                              groups={[]}
+                              existing={{ key: t.key, name: t.label }}
+                            />
                           </td>
                         </tr>
                       );

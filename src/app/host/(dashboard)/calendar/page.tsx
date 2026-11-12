@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { Home } from "lucide-react";
 
 import { AvailabilityCalendar } from "@/components/host/availability-calendar";
+import { getHostCalendar } from "@/server/queries/host-calendar";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { hostNav } from "@/components/layout/host-nav";
 import { hostTabs } from "@/components/layout/mobile-tabs";
@@ -24,6 +25,16 @@ export default async function HostCalendarPage({ searchParams }: Props) {
   );
 
   const selected = properties.find((p) => p.id === propertyId) ?? properties[0];
+
+  /**
+   * Real availability for the units on screen.
+   *
+   * Loaded here rather than in the client component so the grid is correct
+   * on first paint — a calendar that shows everything free for a moment and
+   * then corrects itself is one a host can act on in that moment.
+   */
+  const activeUnits = selected?.units.filter((u) => u.isActive) ?? [];
+  const nightsByUnit = await getHostCalendar(activeUnits.map((u) => u.id));
 
   if (!selected) {
     return (
@@ -79,7 +90,11 @@ export default async function HostCalendarPage({ searchParams }: Props) {
         </nav>
       )}
 
-      <AvailabilityCalendar property={selected} units={selected.units.filter((u) => u.isActive)} />
+      <AvailabilityCalendar
+        property={selected}
+        units={activeUnits}
+        nightsByUnit={nightsByUnit}
+      />
     </DashboardShell>
   );
 }

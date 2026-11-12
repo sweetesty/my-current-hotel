@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { Ban, Mail, Search, ShieldCheck, UserCog } from "lucide-react";
+import { Search, ShieldCheck, UserCog } from "lucide-react";
 
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { adminNav } from "@/components/layout/admin-nav";
@@ -11,9 +11,11 @@ import { Card, CardHeader } from "@/components/ui/card";
 import { Alert, EmptyState } from "@/components/ui/feedback";
 import { Input } from "@/components/ui/form";
 import { SafeImage } from "@/components/ui/safe-image";
-import { formatDate, formatRelativeTime } from "@/lib/format";
+import { formatDate } from "@/lib/format";
 import type { AccountStatus } from "@/lib/data/types";
-import { getAllBookings, getAllProperties, getAllUsers } from "@/server/queries/admin";
+import { SignInMethod } from "@/components/admin/sign-in-method";
+import { AccountStatusButton } from "@/components/admin/user-actions";
+import { getAllBookings, getAllProperties, getAllUsers, getSignInMethods } from "@/server/queries/admin";
 import { requireMyProfile } from "@/server/queries/profiles";
 
 export const metadata: Metadata = { title: "Users", robots: { index: false, follow: false } };
@@ -53,6 +55,10 @@ export default async function AdminUsersPage({ searchParams }: Props) {
     getAllProperties(500),
     getAllBookings(500),
   ]);
+
+  // Which of these accounts have a password and which came from Google.
+  // Must follow the user fetch — it takes its ids from it.
+  const signInMethods = await getSignInMethods(users.map((u) => u.id));
 
   let list = users.filter((u) => {
     switch (activeKey) {
@@ -182,7 +188,7 @@ export default async function AdminUsersPage({ searchParams }: Props) {
                                 {u.displayName}
                               </Link>
                               <span className="flex items-center gap-1 truncate text-body-sm text-fg-muted">
-                                <Mail className="size-3 shrink-0" aria-hidden />
+                                <SignInMethod providers={signInMethods[u.id] ?? []} />
                                 {u.email}
                               </span>
                               <span className="block text-body-sm text-fg-subtle">
@@ -241,13 +247,7 @@ export default async function AdminUsersPage({ searchParams }: Props) {
                             <Button size="sm" variant="secondary" asChild>
                               <Link href={`/admin/users/${u.id}`}>View</Link>
                             </Button>
-                            {u.accountStatus === "active" ? (
-                              <Button size="sm" variant="ghost" className="text-danger-fg" leadingIcon={<Ban aria-hidden />}>
-                                Suspend
-                              </Button>
-                            ) : (
-                              <Button size="sm" variant="ghost">Reinstate</Button>
-                            )}
+                            <AccountStatusButton userId={u.id} status={u.accountStatus} />
                           </div>
                         </td>
                       </tr>

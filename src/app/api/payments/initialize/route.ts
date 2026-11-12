@@ -88,8 +88,62 @@ export async function POST(request: NextRequest) {
     return problem(409, "ALREADY_PAID", "This booking has already been paid for.");
   }
 
-  if (!["hold", "pending_payment", "pending_host"].includes(booking.status)) {
-    return problem(409, "BOOKING_NOT_PAYABLE", "This booking is no longer awaiting payment.");
+  /**
+   * A CONFIRMED booking can owe money too.
+   *
+   * Accepting a costlier date change leaves the booking confirmed and sets
+   * payment_status back to requires_payment. This check rejected that
+   * outright, so the balance was unpayable: the guest's own trip page told
+   * them what they owed and offered no way to pay it.
+   */
+  /**
+   * pending_host is NOT payable.
+   *
+   * A request-to-book is a question, not a reservation: the host has not yet
+   * said the dates are theirs to give. Paying one used to be possible, and
+   * settlement sets status to confirmed unconditionally — so a guest could
+   * confirm their own request by paying for it, and the host would find a
+   * booking they never accepted. decide_booking_request moves an accepted
+   * request to pending_payment, which IS payable; until then there is
+   * nothing to pay.
+   */
+  const payableStatuses = ["hold", "pending_payment", "confirmed"];
+
+  if (
+    !payableStatuses.includes(booking.status) ||
+    (booking.status === "confirmed" && booking.payment_status !== "requires_payment")
+  ) {
+    return problem(
+      409,
+      "BOOKING_NOT_PAYABLE",
+      booking.status === "pending_host"
+        ? "Your host has not answered this request yet. You will be asked to pay once they accept."
+        : "This booking is no longer awaiting payment.",
+    );
+  }
+
+  /**
+   * How much to charge, computed in the DATABASE.
+   *
+   * `booking.total_minor` is the whole stay. On a changed booking that has
+   * already been part-paid it is emphatically not what is owed — charging it
+   * would take the full new total from a guest who owes only the difference.
+   * booking_balance_due subtracts payments that succeeded and adds back
+   * refunds that went out, and is the only figure this route may charge.
+   */
+  const { data: balanceDue, error: balanceError } = await supabase.rpc("booking_balance_due", {
+    p_booking_ref: booking.booking_ref,
+  });
+
+  if (balanceError || balanceDue === null) {
+    console.error("[payments] could not read the balance due", balanceError);
+    return problem(500, "PAYMENT_INIT_FAILED", "We couldn't work out what is owed.");
+  }
+
+  const amountMinor = Number(balanceDue);
+
+  if (amountMinor <= 0) {
+    return problem(409, "ALREADY_PAID", "There is nothing left to pay on this booking.");
   }
 
   if (booking.hold_expires_at && new Date(booking.hold_expires_at) < new Date()) {
@@ -130,7 +184,7 @@ export async function POST(request: NextRequest) {
       provider: "paystack",
       provider_reference: reference,
       status: "requires_payment",
-      amount_minor: booking.total_minor,
+      amount_minor: amountMinor,
       currency: booking.charge_currency,
     })
     .select("id")
@@ -145,9 +199,23 @@ export async function POST(request: NextRequest) {
     const result = await initializeTransaction({
       reference,
       email: session.email,
-      amountMinor: booking.total_minor,
+      amountMinor,
       currency: booking.charge_currency,
-      callbackUrl: `${process.env.NEXT_PUBLIC_SITE_URL}/bookings/${booking.booking_ref}/processing`,
+      /**
+       * Where Paystack sends the guest back to.
+       *
+       * Built from the request's own origin rather than NEXT_PUBLIC_SITE_URL,
+       * which is pinned to http://localhost:3000 — so on a dev server running
+       * on any other port, a guest who paid successfully would be returned to
+       * a port with nothing listening and see a dead page holding a real
+       * charge. The same applies to preview deployments, where the canonical
+       * site URL is not the host serving the request.
+       *
+       * The env var stays as the fallback for a request with no usable
+       * origin, and remains correct for emailed links, which must point at
+       * the real site rather than wherever this request came from.
+       */
+      callbackUrl: `${request.nextUrl.origin || process.env.NEXT_PUBLIC_SITE_URL}/bookings/${booking.booking_ref}/processing`,
       channels: body.channel ? [body.channel] : undefined,
       metadata: {
         booking_ref: booking.booking_ref,
@@ -159,6 +227,22 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       authorizationUrl: result.authorizationUrl,
+      /**
+       * The access code, for Paystack Inline.
+       *
+       * Inline RESUMES this server-created transaction rather than starting
+       * one of its own. That distinction is the whole security story: the
+       * alternative API, PaystackPop.setup({ amount, email, ... }), takes its
+       * figures from the browser, which would hand a guest the ability to
+       * name their own price. Here the amount was read from the booking row
+       * before this code ran, and the access code is an opaque handle to that
+       * already-priced transaction.
+       *
+       * Safe to send to the client: it authorises paying THIS transaction and
+       * nothing else, and it is useless without the matching Paystack
+       * account.
+       */
+      accessCode: result.accessCode,
       reference: result.reference,
     });
   } catch (err) {

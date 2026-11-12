@@ -2,9 +2,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import {
-  ArrowLeft, Ban, CalendarDays, FileText, Home, Mail, MapPin, Phone, ShieldCheck, Star,
+  ArrowLeft, Ban, CalendarDays, Home, Mail, MapPin, Phone, Star,
 } from "lucide-react";
 
+import { AccountStatusButton, IdentityDecision } from "@/components/admin/user-actions";
+import { RoleManager } from "@/components/admin/role-manager";
+import { getUserContact } from "@/server/queries/admin";
+import { countryName } from "@/lib/countries";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { adminNav } from "@/components/layout/admin-nav";
 import { adminTabs } from "@/components/layout/mobile-tabs";
@@ -50,8 +54,20 @@ export default async function AdminUserDetailPage({ params }: Props) {
   const user = await getPublicProfile(id);
   if (!user) notFound();
 
-  const admin = await requireMyProfile();
-  const isHost = user.roles.includes("host");
+  const [admin, contact] = await Promise.all([
+    requireMyProfile(),
+    // Admin-gated in the database; returns nulls for anyone else.
+    getUserContact(id),
+  ]);
+
+  /**
+   * Roles come from the contact lookup, not the public profile.
+   *
+   * getPublicProfile reads the public view, which has no roles column — so
+   * this was always false and the role switches below always rendered off.
+   */
+  const roles = contact.roles;
+  const isHost = roles.includes("host");
 
   /**
    * This person's activity, filtered from two platform reads.
@@ -84,7 +100,7 @@ export default async function AdminUserDetailPage({ params }: Props) {
       tabs={adminTabs()}
       groups={adminNav()}
       title={user.displayName}
-      subtitle={user.email}
+      subtitle={contact.email ?? user.displayName}
     >
       <div className="space-y-5">
         <Button variant="ghost" size="sm" leadingIcon={<ArrowLeft aria-hidden />} asChild>
@@ -125,7 +141,10 @@ export default async function AdminUserDetailPage({ params }: Props) {
                 <div className="flex items-center gap-2 text-fg-muted">
                   <Mail className="size-3.5 shrink-0" aria-hidden />
                   <dt className="sr-only">Email</dt>
-                  <dd>{user.email}</dd>
+                  {/* The address, fetched for this one person — getAllUsers
+                      returns an empty string because profiles has no email
+                      column, so this rendered a bare envelope icon. */}
+                  <dd>{contact.email ?? "No address on file"}</dd>
                 </div>
                 {user.phone && (
                   <div className="flex items-center gap-2 text-fg-muted">
@@ -137,9 +156,12 @@ export default async function AdminUserDetailPage({ params }: Props) {
                 <div className="flex items-center gap-2 text-fg-muted">
                   <MapPin className="size-3.5 shrink-0" aria-hidden />
                   <dt className="sr-only">Location</dt>
+                  {/* A bare map pin beside nothing reads as broken; this
+                      person simply has not told us where they are. */}
                   <dd>
-                    {user.city ? `${user.city}, ` : ""}
-                    {user.countryCode}
+                    {user.city || user.countryCode
+                      ? `${user.city ? `${user.city}, ` : ""}${countryName(user.countryCode)}`
+                      : "Location not set"}
                   </dd>
                 </div>
                 <div className="flex items-center gap-2 text-fg-muted">
@@ -150,7 +172,7 @@ export default async function AdminUserDetailPage({ params }: Props) {
               </dl>
 
               <div className="flex flex-wrap gap-1.5 pt-1">
-                {user.roles.map((r) => (
+                {roles.map((r) => (
                   <Badge
                     key={r}
                     tone={r.startsWith("admin_") ? "danger" : r === "host" ? "brand" : "neutral"}
@@ -163,13 +185,7 @@ export default async function AdminUserDetailPage({ params }: Props) {
             </div>
 
             <div className="flex shrink-0 flex-col gap-2">
-              {user.accountStatus === "active" ? (
-                <Button variant="secondary" className="text-danger-fg" leadingIcon={<Ban aria-hidden />}>
-                  Suspend account
-                </Button>
-              ) : (
-                <Button variant="secondary">Reinstate account</Button>
-              )}
+              <AccountStatusButton userId={user.id} status={user.accountStatus} size="md" />
               <Button variant="ghost" size="sm" asChild>
                 <Link href={`/messages?user=${user.id}`}>Message</Link>
               </Button>
@@ -194,17 +210,19 @@ export default async function AdminUserDetailPage({ params }: Props) {
                       : "No documents submitted yet."}
             </p>
             {user.identityStatus === "pending" && (
-              <div className="flex gap-2">
-                <Button size="sm" variant="secondary" leadingIcon={<FileText aria-hidden />}>
-                  View documents
-                </Button>
-                <Button size="sm" leadingIcon={<ShieldCheck aria-hidden />}>
-                  Approve
-                </Button>
-              </div>
+              <IdentityDecision userId={user.id} />
             )}
           </div>
         </Card>
+
+        {/* ----------------------------------------------------------- roles */}
+        <RoleManager
+          userId={user.id}
+          userName={user.givenName ?? user.displayName}
+          roles={roles}
+          canEdit={admin.roles?.includes("admin_super") ?? false}
+          isSelf={admin.id === user.id}
+        />
 
         {/* -------------------------------------------------------- activity */}
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

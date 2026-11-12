@@ -236,11 +236,21 @@ export default async function AdminFinancePage() {
             ))}
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle p-4">
-            <p className="flex items-center gap-2 text-body-sm text-success-fg">
+            {/*
+              * Was: a claim that the ledger had been checked at 02:00, beside a
+              * button that did nothing. Neither was true — no job runs at
+              * 02:00, and the button had no handler. The reconciliation page
+              * checks every unsettled payment against Paystack live, so this
+              * now points at the thing that actually does the work.
+              */}
+            <p className="flex items-center gap-2 text-body-sm text-fg-muted">
               <Banknote className="size-4" aria-hidden />
-              Ledger balanced against the provider as of 02:00 today — no drift.
+              Payments the provider confirms but we have not settled are listed on the
+              reconciliation page, checked live each time it loads.
             </p>
-            <Button size="sm" variant="secondary">Run reconciliation now</Button>
+            <Button size="sm" variant="secondary" asChild>
+              <Link href="/admin/finance/reconcile">Open reconciliation</Link>
+            </Button>
           </div>
         </Card>
       </div>

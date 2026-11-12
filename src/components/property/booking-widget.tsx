@@ -30,10 +30,21 @@ export function BookingWidget({
   property,
   initialUnitId,
   className,
+  blockedDatesByUnit,
 }: {
   property: Property;
   initialUnitId?: string;
   className?: string;
+  /**
+   * Taken nights per unit id, resolved on the server from
+   * public.unit_blocked_dates (0043).
+   *
+   * Passed down rather than fetched here because this is a client component
+   * and availability must not be a round trip per keystroke in the calendar.
+   * The server re-checks exactly before any money moves — this is the preview
+   * that stops a guest picking a date they cannot have.
+   */
+  blockedDatesByUnit?: Record<string, string[]>;
 }) {
   const router = useRouter();
 
@@ -63,6 +74,8 @@ export function BookingWidget({
 
   const hasDates = !!dates.checkIn && !!dates.checkOut;
 
+  const blockedForUnit = blockedDatesByUnit?.[unit.id];
+
   const availability = hasDates
     ? checkUnitAvailability(
         property,
@@ -70,6 +83,8 @@ export function BookingWidget({
         { checkIn: dates.checkIn!, checkOut: dates.checkOut! },
         { adults: guests.adults, children: guests.children },
         guests.rooms,
+        undefined,
+        blockedForUnit,
       )
     : null;
 
@@ -190,7 +205,23 @@ export function BookingWidget({
               align="end"
               sideOffset={10}
               collisionPadding={16}
-              className="z-50 w-[min(92vw,660px)] rounded-2xl border border-border bg-surface-overlay p-5 shadow-e4 animate-scale-in"
+              // Capped to the space Radix measured — see the note in
+              // hero-search-card. Without it a flipped panel runs off-screen.
+              style={{ maxHeight: "min(var(--radix-popover-content-available-height, 80vh), 80vh)" }}
+              /*
+               * Capped to the VIEWPORT, and allowed to scroll.
+               *
+               * It was `w-[min(92vw,660px)]`, which looks viewport-aware and
+               * is not: 92vw is measured against the window, but the panel
+               * hangs off a trigger in the right-hand sidebar, so on a
+               * narrower window the 660px box ran off the left edge and the
+               * first month's dates were cut in half.
+               *
+               * `max-w-[calc(100vw-2rem)]` is the real bound; the grid below
+               * stacks to one month when there is not room for two, so the
+               * dates stay reachable rather than merely clipped more neatly.
+               */
+              className="z-50 w-[min(92vw,660px)] max-w-[calc(100vw-2rem)] max-h-[min(80vh,42rem)] overflow-y-auto overscroll-contain rounded-2xl border border-border bg-surface-overlay p-5 shadow-e4 animate-scale-in"
             >
               <DateRangeCalendar
                 value={dates}
@@ -199,6 +230,7 @@ export function BookingWidget({
                   if (next.checkIn && next.checkOut) setDatesOpen(false);
                 }}
                 minNights={property.minNights}
+                blockedDates={blockedForUnit}
               />
             </Popover.Content>
           </Popover.Portal>
@@ -222,6 +254,9 @@ export function BookingWidget({
               align="end"
               sideOffset={10}
               collisionPadding={16}
+              // Capped to the space Radix measured — see the note in
+              // hero-search-card. Without it a flipped panel runs off-screen.
+              style={{ maxHeight: "min(var(--radix-popover-content-available-height, 80vh), 80vh)" }}
               className="z-50 rounded-2xl border border-border bg-surface-overlay p-5 shadow-e4 animate-scale-in"
             >
               <GuestSelector value={guests} onChange={setGuests} />

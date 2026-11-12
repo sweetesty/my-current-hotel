@@ -23,11 +23,12 @@ import { Button } from "@/components/ui/button";
 import { Rating } from "@/components/ui/rating";
 import { SafeImage } from "@/components/ui/safe-image";
 import { availableUnits } from "@/lib/availability";
+import { getPropertyBlockedDates } from "@/server/queries/availability";
 import { approximateLocation, getPropertyBySlug, getPublishedPropertySlugs } from "@/server/queries/properties";
 import { getReviewsForProperty } from "@/server/queries/reviews";
 import { PROPERTY_TYPE_BY_KEY } from "@/lib/data/taxonomy";
 import { getPublicProfile } from "@/server/queries/profiles";
-import { formatMoney, formatNumber } from "@/lib/format";
+import { addDays, formatMoney, formatNumber, toISODate } from "@/lib/format";
 import { brand } from "@/lib/brand";
 import { initials } from "@/lib/utils";
 
@@ -80,6 +81,22 @@ export default async function ListingPage({ params }: Props) {
   // row in the first place, so this branch is belt-and-braces for a host or
   // admin who CAN read it but should not see it at a public URL.
   if (!property || property.status !== "published") notFound();
+
+  /**
+   * Nights already taken, per room type — what the date picker greys out.
+   *
+   * A year ahead: far enough to cover any stay the picker can reach, and
+   * bounded so a listing with many rooms cannot turn one page render into an
+   * unbounded scan. The window starts today because a date in the past is
+   * already refused for a different reason.
+   */
+  const blockedWindowFrom = toISODate(new Date());
+  const blockedWindowTo = toISODate(addDays(new Date(), 365));
+  const blockedDatesByUnit = await getPropertyBlockedDates(
+    property.units.map((u) => u.id),
+    blockedWindowFrom,
+    blockedWindowTo,
+  );
 
   // Both independent of each other, so they run concurrently rather than
   // adding two sequential round trips to the page's critical path.
@@ -461,7 +478,7 @@ export default async function ListingPage({ params }: Props) {
             {/* ------------------------------------------------ booking card */}
             <div id="booking" className="lg:relative">
               <div className="lg:sticky lg:top-24">
-                <BookingWidget property={property} />
+                <BookingWidget property={property} blockedDatesByUnit={blockedDatesByUnit} />
               </div>
             </div>
           </div>

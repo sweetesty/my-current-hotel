@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { ArrowLeft, Info, Plus } from "lucide-react";
 
+import { AddTaxonomyButton, TaxonomyEditor } from "@/components/admin/taxonomy-editor";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { adminNav } from "@/components/layout/admin-nav";
 import { adminTabs } from "@/components/layout/mobile-tabs";
@@ -9,7 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Alert } from "@/components/ui/feedback";
-import { properties } from "@/lib/data/properties";
+import { getTaxonomyUsage } from "@/server/queries/taxonomy-usage";
 import { AMENITIES, AMENITY_GROUPS } from "@/lib/data/taxonomy";
 import { requireMyProfile } from "@/server/queries/profiles";
 
@@ -25,13 +26,14 @@ export const metadata: Metadata = { title: "Amenities", robots: { index: false, 
 export default async function AdminAmenitiesPage() {
   const admin = await requireMyProfile();
 
-  const usage = new Map<string, number>();
-  for (const p of properties) {
-    for (const key of p.amenityKeys) usage.set(key, (usage.get(key) ?? 0) + 1);
-    for (const u of p.units) {
-      for (const key of u.amenityKeys) usage.set(key, (usage.get(key) ?? 0) + 1);
-    }
-  }
+  /**
+   * Real usage, counted in the database.
+   *
+   * This looped over the property FIXTURES, so every count described the demo
+   * catalogue and no real listing was represented at all.
+   */
+  const { amenities: amenityUsage } = await getTaxonomyUsage();
+  const usage = new Map<string, number>(Object.entries(amenityUsage));
 
   const unused = AMENITIES.filter((a) => !usage.has(a.key));
 
@@ -44,9 +46,11 @@ export default async function AdminAmenitiesPage() {
       title="Amenities"
       subtitle={`${AMENITIES.length} amenities in ${AMENITY_GROUPS.length} groups`}
       actions={
-        <Button size="sm" leadingIcon={<Plus aria-hidden />}>
-          Add amenity
-        </Button>
+        <AddTaxonomyButton
+          kind="amenity"
+          groups={AMENITY_GROUPS.map((g) => g.key)}
+          label="Add amenity"
+        />
       }
     >
       <div className="space-y-5">
@@ -116,7 +120,15 @@ export default async function AdminAmenitiesPage() {
                             </span>
                           </td>
                           <td className="px-5 py-3 text-right">
-                            <Button size="sm" variant="ghost">Edit</Button>
+                            <TaxonomyEditor
+                              kind="amenity"
+                              groups={AMENITY_GROUPS.map((g) => g.key)}
+                              existing={{
+                                key: a.key,
+                                name: a.label,
+                                groupKey: a.group,
+                              }}
+                            />
                           </td>
                         </tr>
                       );

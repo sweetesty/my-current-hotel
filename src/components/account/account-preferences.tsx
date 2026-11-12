@@ -4,7 +4,9 @@ import * as React from "react";
 
 import type { User } from "@/lib/data/types";
 import { Bell, Check, Globe, Languages, Wallet } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { savePreferencesAction } from "@/server/actions/preferences";
 
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { guestNav } from "@/components/layout/guest-nav";
@@ -42,6 +44,7 @@ const NOTIFICATIONS = [
 
 export function AccountPreferences({ user }: { user: User }) {
   const { theme, setTheme } = useTheme();
+  const router = useRouter();
 
   const [currency, setCurrency] = React.useState<CurrencyCode>(user.preferredCurrency);
   const [locale, setLocale] = React.useState(user.preferredLocale);
@@ -57,12 +60,32 @@ export function AccountPreferences({ user }: { user: User }) {
     setChannels((c) => ({ ...c, [key]: { ...c[key]!, [channel]: value } }));
   }
 
+  /**
+   * Saves for real.
+   *
+   * This awaited setTimeout(400) under a comment asserting that "the write
+   * lands on profiles + notification_preferences". It landed nowhere, so a
+   * guest who switched to naira saw dollars again on the next page — and
+   * currency here decides what they are quoted, not merely how it is
+   * displayed.
+   *
+   * The email/push switches on this screen are a simplified view of the full
+   * matrix at /account/notifications. They are saved there, against event
+   * keys; duplicating a second mapping for them here would give two screens
+   * that disagree about the same rows.
+   */
   async function save() {
     setSaving(true);
-    // Persisted per user; the write lands on profiles + notification_preferences.
-    await new Promise((r) => setTimeout(r, 400));
+    const result = await savePreferencesAction({ currency, locale });
     setSaving(false);
+
+    if (!result.ok) {
+      toast.error(result.error);
+      return;
+    }
+
     toast.success("Preferences saved");
+    router.refresh();
   }
 
   return (

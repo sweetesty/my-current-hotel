@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { Building2, Clock, Globe, Map, MapPin, Search, X } from "lucide-react";
 
@@ -28,6 +29,7 @@ export function DestinationInput({
   id = "destination",
   showIcon = true,
   align = "start",
+  icon: Icon = Search,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -39,6 +41,15 @@ export function DestinationInput({
   id?: string;
   /** Hidden in the compact header bar, where the submit button already carries a magnifier. */
   showIcon?: boolean;
+  /**
+   * Leading icon, when a caller wants something other than the magnifier.
+   *
+   * Exists so the component can own the ENTIRE field rather than being
+   * dropped inside somebody else's box next to their own icon — the
+   * suggestions panel anchors to this component's root, so anything
+   * sitting outside it pushes the panel out of alignment with the field.
+   */
+  icon?: React.ComponentType<{ className?: string }>;
   /** Which edge the suggestion panel hangs from. */
   align?: "start" | "center";
 }) {
@@ -62,6 +73,82 @@ export function DestinationInput({
     };
     document.addEventListener("pointerdown", onPointerDown);
     return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [open]);
+
+  /**
+   * Fit the panel to the space that actually exists.
+   *
+   * It was a flat `max-h-[70vh]` hanging below the field, which is a fraction
+   * of the WINDOW and says nothing about how much room is left BELOW THE
+   * FIELD. On the homepage the search card sits low, so the list ran off the
+   * bottom of the screen and the last few destinations could only be reached
+   * by scrolling the page behind an open dropdown.
+   *
+   * Measured rather than guessed, and flipped above the field when there is
+   * meaningfully more room up there — which is what makes it usable on a
+   * short window or a phone in landscape.
+   */
+  const [panel, setPanel] = React.useState<{
+    maxHeight: number;
+    top: number;
+    left: number;
+    width: number;
+  } | null>(null);
+
+  React.useEffect(() => {
+    if (!open) return;
+
+    const measure = () => {
+      const field = rootRef.current;
+      if (!field) return;
+
+      const rect = field.getBoundingClientRect();
+      const GAP = 10;
+      // Keep a little clear of the viewport edge so the panel never looks
+      // welded to the bottom of the screen.
+      const MARGIN = 16;
+
+      const below = window.innerHeight - rect.bottom - GAP - MARGIN;
+      const above = rect.top - GAP - MARGIN;
+
+      /**
+       * Flip only when it is clearly worth it.
+       *
+       * A small advantage upward is not worth the disorientation of the list
+       * jumping to the other side of the field, so flipping requires both
+       * that below is cramped AND that above is genuinely roomier.
+       */
+      const flip = below < 240 && above > below;
+      const space = flip ? above : below;
+      const maxHeight = Math.max(180, Math.min(space, 460));
+
+      /**
+       * Width follows the FIELD, clamped to the viewport.
+       *
+       * A floor of 240 keeps it usable when the field itself is very narrow —
+       * the compact header bar — without the old min-w-18rem that made it
+       * overhang the hero card.
+       */
+      const width = Math.min(Math.max(rect.width, 240), window.innerWidth - 2 * MARGIN);
+      const left = Math.min(Math.max(MARGIN, rect.left), window.innerWidth - width - MARGIN);
+
+      setPanel({
+        maxHeight,
+        width,
+        left,
+        top: flip ? rect.top - GAP - maxHeight : rect.bottom + GAP,
+      });
+    };
+
+    measure();
+    window.addEventListener("resize", measure);
+    // `true` to catch scrolls in any ancestor, not just the window — the card
+    // can sit inside its own scrolling region.
+    window.addEventListener("scroll", measure, true);
+    return () => {
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("scroll", measure, true);
+    };
   }, [open]);
 
   // Reset the active option during render when the query changes.
@@ -100,9 +187,10 @@ export function DestinationInput({
 
   return (
     <div ref={rootRef} className={cn("relative", className)}>
-      <div className="relative">
+      {/* Fills the root so the input spans whatever box the caller styled. */}
+      <div className="relative h-full">
         {showIcon && (
-          <Search
+          <Icon
             className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-fg-subtle"
             aria-hidden
           />
@@ -126,8 +214,49 @@ export function DestinationInput({
           }}
           onFocus={() => setOpen(true)}
           onKeyDown={onKeyDown}
+          /*
+           * Inline, because the class versions lose.
+           *
+           * globals.css ends with one focus treatment for everything:
+           *
+           *     :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px }
+           *
+           * `outline-none` is specificity (0,1,0) — a tie with that rule,
+           * decided by source order, and the base rule comes later in the
+           * file than the Tailwind import. `focus-visible:outline-none` ought
+           * to win at (0,2,0), but Tailwind v4 did not emit it here. An
+           * inline style outranks every stylesheet rule regardless, which is
+           * the right tool for a declaration that must not be overridden.
+           *
+           * This is the green pill: an outline drawn around the INPUT, inset
+           * from the bordered box it sits in, so it never matched the field.
+           * Focus is not lost — the field box carries the ring via
+           * `focus-within`, at the control's real size.
+           */
+          style={{ outline: "none" }}
           className={cn(
-            "h-full w-full rounded-md bg-transparent pr-8 text-body text-fg outline-none",
+            /*
+             * `focus-visible:outline-none`, not plain `outline-none`.
+             *
+             * globals.css applies one focus treatment to everything:
+             *
+             *     :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px }
+             *
+             * Both that and `outline-none` have specificity (0,1,0), and the
+             * base rule sits AFTER the Tailwind import in the same file — so
+             * it wins the tie and repaints the outline the instant the input
+             * takes focus. That is the green pill: an outline drawn around the
+             * INPUT, inset from the bordered field it sits inside, so it never
+             * lined up with the box the eye reads as the control.
+             *
+             * The variant compiles to `.focus-visible\\:outline-none:focus-visible`
+             * — specificity (0,2,0) — which outranks it.
+             *
+             * Focus is NOT being removed: the field box now carries the ring
+             * via `focus-within`, so the indicator is still there and now
+             * matches the control's real size.
+             */
+            "h-full w-full rounded-md bg-transparent pr-8 text-body text-fg",
             showIcon ? "pl-10" : "pl-0",
             "placeholder:text-fg-subtle",
             inputClassName,
@@ -148,24 +277,35 @@ export function DestinationInput({
         )}
       </div>
 
-      {open && (suggestions.length > 0 || showRecent) && (
+      {open &&
+        panel &&
+        (suggestions.length > 0 || showRecent) &&
+        createPortal(
+        /**
+         * Rendered into document.body, not beside the input.
+         *
+         * As an absolutely-positioned child it was at the mercy of every
+         * ancestor: the hero card's `.stagger` animation gives each field its
+         * own stacking context, so a z-50 panel still painted UNDER the fields
+         * below it, and any ancestor with overflow could clip it. Chasing that
+         * with z-index on each wrapper works until the next container appears.
+         *
+         * A portal escapes all of it at once — the same thing Radix does for
+         * the date and guest popovers in that card. The cost is that position
+         * must be supplied rather than inherited, which is what the measuring
+         * effect above is for.
+         */
         <div
           className={cn(
-            /*
-             * Width follows the FIELD, with a floor for the narrow hero card.
-             *
-             * It was a flat `w-[min(92vw,22rem)]` — 22rem regardless of the
-             * input it belongs to. Inside the homepage hero, whose card is
-             * narrower than that, the panel spilled out past the card's right
-             * edge and read as a detached, scattered list rather than as a
-             * dropdown attached to the box above it.
-             *
-             * `min-w` keeps it usable when the field itself is very narrow;
-             * `max-w-[92vw]` keeps it on screen on a phone.
-             */
-            "absolute top-[calc(100%+10px)] z-50 max-h-[70vh] w-full min-w-[min(92vw,18rem)] max-w-[92vw] overflow-y-auto rounded-xl border border-border bg-surface-overlay shadow-e4 animate-scale-in",
-            align === "center" ? "left-1/2 -translate-x-1/2" : "left-0",
+            "fixed z-[100] overflow-y-auto overscroll-contain rounded-xl border border-border",
+            "bg-surface-overlay shadow-e4 animate-scale-in",
           )}
+          style={{
+            top: panel.top,
+            left: panel.left,
+            width: panel.width,
+            maxHeight: panel.maxHeight,
+          }}
         >
           {showRecent && (
             <section className="border-b border-border-subtle pb-2">
@@ -244,8 +384,9 @@ export function DestinationInput({
               );
             })}
           </ul>
-        </div>
-      )}
+        </div>,
+          document.body,
+        )}
     </div>
   );
 }

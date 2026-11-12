@@ -5,6 +5,7 @@ import * as React from "react";
 import type { User } from "@/lib/data/types";
 import { Lock, Save } from "lucide-react";
 import { toast } from "sonner";
+import { saveNotificationPrefsAction } from "@/server/actions/notification-prefs";
 
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { guestNav } from "@/components/layout/guest-nav";
@@ -24,7 +25,14 @@ const CHANNELS: Channel[] = ["in_app", "email", "push", "sms"];
 
 type Prefs = Record<string, Partial<Record<Channel, boolean>>>;
 
-export function AccountNotifications({ user }: { user: User }) {
+export function AccountNotifications({
+  user,
+  stored,
+}: {
+  user: User;
+  /** What is actually saved, from notification_preferences. */
+  stored: Record<string, Record<string, boolean>>;
+}) {
   // A guest who also hosts sees both sets; roles are additive on one identity.
   const audience = user.roles.includes("host") ? "host" : "guest";
   const events = React.useMemo(
@@ -37,7 +45,9 @@ export function AccountNotifications({ user }: { user: User }) {
     const initial: Prefs = {};
     for (const event of events) {
       initial[event.key] = Object.fromEntries(
-        CHANNELS.map((c) => [c, defaultEnabled(event, c)]),
+        // A stored row wins; no row means this was never configured, so the
+        // event default applies — the same rule enqueue_notification uses.
+        CHANNELS.map((c) => [c, stored[event.key]?.[c] ?? defaultEnabled(event, c)]),
       );
     }
     return initial;
@@ -50,13 +60,43 @@ export function AccountNotifications({ user }: { user: User }) {
     setDirty(true);
   }
 
-  function save() {
+  /**
+   * Saves for real.
+   *
+   * This was setTimeout(600) and a success toast — every switch reset on
+   * reload, and somebody who turned marketing email off kept receiving it.
+   *
+   * REQUIRED events are not sent.
+   *
+   * Payment receipts and cancellation notices are always emailed, and the UI
+   * shows them locked. Writing `enabled: true` rows for them anyway would put
+   * a user-owned record in the way of something the user cannot change — and
+   * the day that rule is relaxed, those stale rows would quietly become the
+   * setting. The absence of a row is the honest representation.
+   */
+  async function save() {
     setSaving(true);
-    setTimeout(() => {
-      setSaving(false);
-      setDirty(false);
-      toast.success("Notification preferences saved");
-    }, 600);
+
+    const payload = events.flatMap((event) =>
+      CHANNELS.filter((channel) => !isRequired(event, channel)).map((channel) => ({
+        eventKey: event.key,
+        channel,
+        enabled: prefs[event.key]?.[channel] ?? defaultEnabled(event, channel),
+      })),
+    );
+
+    const result = await saveNotificationPrefsAction({ prefs: payload });
+    setSaving(false);
+
+    if (!result.ok) {
+      // `dirty` stays true: the switches on screen are not what is stored, and
+      // disabling Save would strand the user with unsaved changes.
+      toast.error(result.error);
+      return;
+    }
+
+    setDirty(false);
+    toast.success("Notification preferences saved");
   }
 
   return (

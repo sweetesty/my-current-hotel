@@ -3,6 +3,7 @@ import "server-only";
 import { cache } from "react";
 
 import { createClient } from "@/lib/supabase/server";
+import { publicStorageUrl } from "@/lib/storage";
 import { createBuildClient } from "@/lib/supabase/build";
 import type {
   BookingMode,
@@ -77,7 +78,19 @@ function toProperty(row: any): Property {
     .sort((a: any, b: any) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
     .map((p: any) => ({
       id: p.id,
-      url: p.storage_path,
+      /**
+       * storage_path is a PATH, not a URL.
+       *
+       * Exactly the same mistake as profiles.avatar_path, and latent for the
+       * same reason: every seeded listing stores an absolute https link to
+       * stock photography, so the column looked like a URL until a host
+       * actually uploaded a photo. Then next/image got `<uuid>/<uuid>.webp`
+       * and threw `Failed to construct 'URL': Invalid URL`.
+       *
+       * publicStorageUrl passes absolute links through untouched, so both
+       * kinds of row render.
+       */
+      url: publicStorageUrl("property-photos", p.storage_path),
       // alt_text is jsonb keyed by locale.
       alt: p.alt_text?.en ?? p.alt_text?.[Object.keys(p.alt_text ?? {})[0] ?? ""] ?? "",
       isCover: p.is_cover ?? false,
@@ -247,6 +260,37 @@ export const getPublishedProperties = cache(async (): Promise<Property[]> => {
   return (data ?? []).map(toProperty);
 });
 
+/**
+ * One host's published listings, for their public profile.
+ *
+ * That page called the propertiesByHost FIXTURE, so a real host's profile
+ * showed a stranger's listings — or nothing, since no real uuid appears in
+ * the demo data.
+ *
+ * Published and not deleted only: this is the public view, and a draft is
+ * not something a guest should be able to reach by visiting a profile.
+ */
+export const getPublishedPropertiesByHost = cache(
+  async (hostId: string): Promise<Property[]> => {
+    const supabase = await createClient();
+
+    const { data, error } = await supabase
+      .from("properties")
+      .select(SELECT)
+      .eq("host_id", hostId)
+      .eq("status", "published")
+      .is("deleted_at", null)
+      .order("popularity_score", { ascending: false });
+
+    if (error) {
+      console.error(`getPublishedPropertiesByHost(${hostId}):`, error.message);
+      return [];
+    }
+
+    return (data ?? []).map(toProperty);
+  },
+);
+
 export const getPropertyBySlug = cache(async (slug: string): Promise<Property | null> => {
   const supabase = await createClient();
 
@@ -278,6 +322,40 @@ export const getPropertyById = cache(async (id: string): Promise<Property | null
     throw new Error(`getPropertyById(${id}): ${error.message}`);
   }
   return data ? toProperty(data) : null;
+});
+
+/**
+ * Several listings at once, in the order the ids were given.
+ *
+ * For a saved list, which is a set of property ids and needs full Property
+ * objects to render a card. One query rather than one per id — a list of
+ * eight saved places would otherwise be eight round trips.
+ *
+ * Order is restored from the input because a saved list has a meaningful
+ * order of its own and Postgres has no reason to honour it.
+ */
+export const getPropertiesByIds = cache(async (ids: string[]): Promise<Property[]> => {
+  if (ids.length === 0) return [];
+
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("properties")
+    .select(SELECT)
+    .in("id", [...new Set(ids)])
+    .is("deleted_at", null);
+
+  if (error) throw new Error(`getPropertiesByIds: ${error.message}`);
+
+  const byId = new Map((data ?? []).map((row) => [row.id as string, toProperty(row)]));
+
+  /**
+   * Missing ids are dropped, not faked.
+   *
+   * A listing can be unpublished or deleted after somebody saves it, and RLS
+   * will simply not return it. The caller compares lengths to tell the guest
+   * how many of their saved places are no longer available.
+   */
+  return ids.map((id) => byId.get(id)).filter((p): p is Property => Boolean(p));
 });
 
 /**

@@ -7,9 +7,8 @@ import { ThreadView } from "./thread-view";
 import { EmptyState } from "@/components/ui/feedback";
 import { Input } from "@/components/ui/form";
 import { SafeImage } from "@/components/ui/safe-image";
-import { propertiesById } from "@/lib/data/properties";
 import type { Thread } from "@/lib/data/types";
-import { usersById } from "@/lib/data/users";
+import type { ThreadContext } from "@/server/queries/thread-context";
 import { formatRelativeTime } from "@/lib/format";
 import { cn, initials } from "@/lib/utils";
 
@@ -30,11 +29,20 @@ export function Inbox({
   currentUserId,
   basePath = "/messages",
   initialThreadId,
+  context,
 }: {
   threads: Thread[];
   currentUserId: string;
   basePath?: string;
   initialThreadId?: string;
+  /**
+   * Who and what these threads are about, resolved on the server.
+   *
+   * This component looked everything up in `usersById` / `propertiesById` —
+   * the fixture maps — which return undefined for a real uuid. A conversation
+   * with an actual host rendered as "?" with no name and no listing title.
+   */
+  context: ThreadContext;
 }) {
   const [selectedId, setSelectedId] = React.useState<string | null>(
     initialThreadId ?? threads[0]?.id ?? null,
@@ -49,7 +57,7 @@ export function Inbox({
 
     if (!query.trim()) return true;
     const q = query.toLowerCase();
-    const other = usersById[t.participantIds.find((id) => id !== currentUserId) ?? ""];
+    const other = context.people[t.participantIds.find((id) => id !== currentUserId) ?? ""];
     return (
       t.subject.toLowerCase().includes(q) ||
       (other?.displayName ?? "").toLowerCase().includes(q) ||
@@ -99,9 +107,19 @@ export function Inbox({
 
         <ul className="min-h-0 flex-1 divide-y divide-border-subtle overflow-y-auto">
           {visible.map((t) => {
-            const other = usersById[t.participantIds.find((id) => id !== currentUserId) ?? ""];
-            const property = t.propertyId ? propertiesById[t.propertyId] : undefined;
-            const last = t.messages[t.messages.length - 1]!;
+            const other = context.people[t.participantIds.find((id) => id !== currentUserId) ?? ""];
+            const property = t.propertyId ? context.properties[t.propertyId] : undefined;
+            /**
+             * A thread can legitimately have NO messages.
+             *
+             * This was asserted non-null with `!`, which held only while every
+             * thread was seeded with a conversation already in it. Opening one
+             * from "Message your host" creates it empty — by design, so the
+             * guest writes the first line rather than the platform putting
+             * words in their mouth — and the list then crashed on
+             * `last.isSystem` before rendering anything.
+             */
+            const last = t.messages[t.messages.length - 1];
             const unread = t.unreadFor.includes(currentUserId);
             const isSelected = t.id === selectedId;
 
@@ -158,7 +176,15 @@ export function Inbox({
                         unread ? "font-medium text-fg" : "text-fg-muted",
                       )}
                     >
-                      {last.isSystem ? last.body : `${last.senderId === currentUserId ? "You: " : ""}${last.body}`}
+                      {!last ? (
+                        // Says what the thread IS, rather than showing a blank
+                        // row that looks like a loading failure.
+                        <span className="italic text-fg-subtle">No messages yet</span>
+                      ) : last.isSystem ? (
+                        last.body
+                      ) : (
+                        `${last.senderId === currentUserId ? "You: " : ""}${last.body}`
+                      )}
                     </span>
                   </span>
                 </button>
@@ -193,7 +219,7 @@ export function Inbox({
             >
               ← All conversations
             </button>
-            <ThreadView thread={selected} currentUserId={currentUserId} basePath={basePath} />
+            <ThreadView context={context} thread={selected} currentUserId={currentUserId} basePath={basePath} />
           </>
         ) : (
           <div className="flex h-full items-center justify-center p-8">

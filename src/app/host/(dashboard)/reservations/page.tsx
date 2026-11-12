@@ -12,13 +12,21 @@ import { Alert, EmptyState } from "@/components/ui/feedback";
 import { SafeImage } from "@/components/ui/safe-image";
 import { formatDate, formatDateRange, formatMoney, parseDate } from "@/lib/format";
 import type { BookingStatus } from "@/lib/data/types";
+import { RequestDecision } from "@/components/host/request-decision";
 import { getMyReservations } from "@/server/queries/bookings";
 import { getMyPropertyMap, getPropertyById } from "@/server/queries/properties";
 import { getPublicProfiles, requireMyProfile } from "@/server/queries/profiles";
 
 export const metadata: Metadata = { title: "Reservations", robots: { index: false, follow: false } };
 
-const TODAY = "2026-11-02";
+/**
+ * Today, read when the page renders.
+ *
+ * This was the string "2026-11-02", so the "Upcoming" filter was measured
+ * against a date in the past and drifted further out of true every day — a
+ * stay that had already started still counted as upcoming.
+ */
+const TODAY = new Date().toISOString().slice(0, 10);
 
 const FILTERS: { key: string; label: string; match: (s: BookingStatus, checkIn: string, checkOut: string) => boolean }[] = [
   { key: "all", label: "All", match: () => true },
@@ -249,18 +257,19 @@ export default async function HostReservationsPage({ searchParams }: Props) {
 
                     <div className="mt-4 flex flex-wrap gap-2">
                       {isPending ? (
-                        <>
-                          <Button size="sm">Accept request</Button>
-                          <Button size="sm" variant="secondary">Decline</Button>
-                          <Button size="sm" variant="ghost" asChild>
-                            <Link href={`/host/inbox?booking=${booking.id}`}>Ask a question</Link>
-                          </Button>
-                          <p className="flex w-full items-center gap-1.5 text-body-sm text-warning-fg">
-                            <Clock className="size-3.5" aria-hidden />
-                            Respond by {formatDate("2026-11-02", "en-GB", "long")} or it expires
-                            automatically.
-                          </p>
-                        </>
+                        /**
+                         * The real decision.
+                         *
+                         * These were two buttons with no handler, under a
+                         * hardcoded deadline — a host could not answer a
+                         * request at all, and the date they were given to
+                         * answer by was a string in the source.
+                         */
+                        <RequestDecision
+                          bookingRef={booking.ref}
+                          bookingId={booking.id}
+                          respondBy={booking.hostRespondBy ?? null}
+                        />
                       ) : (
                         <>
                           <Button size="sm" variant="secondary" asChild>

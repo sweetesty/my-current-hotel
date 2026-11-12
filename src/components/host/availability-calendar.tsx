@@ -4,16 +4,18 @@ import * as React from "react";
 import {
   Ban, CalendarDays, ChevronLeft, ChevronRight, CircleDollarSign, Lock, X,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field, Input, Select } from "@/components/ui/form";
-import { monthGrid, type CalendarDay } from "@/lib/availability";
+import { monthGrid, type CalendarDay, type NightState } from "@/lib/availability";
 import type { Property, Unit } from "@/lib/data/types";
 import { formatDate, formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { setCalendarNightsAction } from "@/server/actions/calendar";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const MONTH_FMT = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric" });
@@ -29,14 +31,28 @@ const MONTH_FMT = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numer
 export function AvailabilityCalendar({
   property,
   units,
+  nightsByUnit,
 }: {
   property: Property;
   units: Unit[];
+  /** Real per-night state from host_calendar, keyed by unit then date. */
+  nightsByUnit: Record<string, Record<string, NightState>>;
 }) {
   const [unitId, setUnitId] = React.useState(units[0]!.id);
-  const [cursor, setCursor] = React.useState(() => new Date(2026, 10, 1));
+  // The month the calendar opens on, and "today" for the past-night test.
+  // Both were pinned to November 2026, so the calendar always opened on a
+  // fixed month and treated nights before 2 Nov 2026 as the past.
+  const [cursor, setCursor] = React.useState(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
+  const today = React.useMemo(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  }, []);
   const [selected, setSelected] = React.useState<Set<string>>(new Set());
   const [dragging, setDragging] = React.useState(false);
+  const router = useRouter();
 
   const unit = units.find((u) => u.id === unitId) ?? units[0]!;
 
@@ -44,7 +60,14 @@ export function AvailabilityCalendar({
     const d = new Date(cursor.getFullYear(), cursor.getMonth() + offset, 1);
     return {
       date: d,
-      days: monthGrid(property, unit, d.getFullYear(), d.getMonth(), new Date(2026, 10, 2)),
+      days: monthGrid(
+        property,
+        unit,
+        d.getFullYear(),
+        d.getMonth(),
+        today,
+        nightsByUnit[unitId],
+      ),
     };
   });
 
@@ -61,12 +84,45 @@ export function AvailabilityCalendar({
     });
   }
 
-  function apply(action: string, detail?: string) {
-    const count = selected.size;
+  const [saving, setSaving] = React.useState(false);
+
+  /**
+   * Actually write the nights.
+   *
+   * This used to clear the selection and show a success toast. It stored
+   * nothing, and the toast added "Changes sync to every channel within a few
+   * minutes" — so a host closing a fortnight for maintenance was told it was
+   * done and went on taking bookings for those nights.
+   */
+  async function apply(
+    action: string,
+    change: { available?: boolean; nightly?: number; minNights?: number },
+    detail?: string,
+  ) {
+    const dates = [...selected];
+    if (dates.length === 0) return;
+
+    setSaving(true);
+    const result = await setCalendarNightsAction({ unitId, dates, ...change });
+    setSaving(false);
+
+    if (!result.ok) {
+      /**
+       * The selection is KEPT on failure.
+       *
+       * Clearing it would make the host re-pick a month of nights to retry
+       * something that may have failed for a reason they can fix in seconds.
+       */
+      toast.error(result.error);
+      return;
+    }
+
     setSelected(new Set());
-    toast.success(`${action} applied to ${count} night${count === 1 ? "" : "s"}`, {
-      description: detail ?? "Changes sync to every channel within a few minutes.",
-    });
+    toast.success(
+      `${action} applied to ${result.nights} night${result.nights === 1 ? "" : "s"}`,
+      { description: detail },
+    );
+    router.refresh();
   }
 
   const [bulkPrice, setBulkPrice] = React.useState("");
@@ -181,11 +237,18 @@ export function AvailabilityCalendar({
                     const parts = [];
                     if (bulkPrice) parts.push(`price ${formatMoney(Number(bulkPrice) * 100, property.currency)}`);
                     if (bulkMinNights) parts.push(`min ${bulkMinNights} nights`);
-                    apply("Pricing update", parts.join(", ") || undefined);
+                    void apply(
+                      "Pricing update",
+                      {
+                        nightly: bulkPrice ? Number(bulkPrice) : undefined,
+                        minNights: bulkMinNights ? Number(bulkMinNights) : undefined,
+                      },
+                      parts.join(", ") || undefined,
+                    );
                     setBulkPrice("");
                     setBulkMinNights("");
                   }}
-                  disabled={!bulkPrice && !bulkMinNights}
+                  disabled={saving || (!bulkPrice && !bulkMinNights)}
                   leadingIcon={<CircleDollarSign aria-hidden />}
                 >
                   Apply rates
@@ -196,7 +259,8 @@ export function AvailabilityCalendar({
                 <Button
                   variant="secondary"
                   block
-                  onClick={() => apply("Block", "These nights are now closed to new bookings.")}
+                  disabled={saving}
+                  onClick={() => void apply("Block", { available: false }, "These nights are now closed to new bookings.")}
                   leadingIcon={<Ban aria-hidden />}
                 >
                   Block
@@ -204,7 +268,8 @@ export function AvailabilityCalendar({
                 <Button
                   variant="secondary"
                   block
-                  onClick={() => apply("Open", "These nights are bookable again.")}
+                  disabled={saving}
+                  onClick={() => void apply("Open", { available: true }, "These nights are bookable again.")}
                 >
                   Open
                 </Button>

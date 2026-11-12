@@ -7,6 +7,7 @@ import Link from "next/link";
 import { BadgeCheck, Camera, Globe, Mail, MapPin, Phone, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 
+import { AvatarUploader } from "@/components/account/avatar-uploader";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { guestNav } from "@/components/layout/guest-nav";
 import { guestTabs } from "@/components/layout/mobile-tabs";
@@ -16,8 +17,10 @@ import { Card, CardHeader } from "@/components/ui/card";
 import { Alert } from "@/components/ui/feedback";
 import { Field, Input, Select, Textarea } from "@/components/ui/form";
 import { SafeImage } from "@/components/ui/safe-image";
+import { COUNTRIES, countryName, currencyForCountry } from "@/lib/countries";
 import { LANGUAGES } from "@/lib/data/taxonomy";
-import { formatDate } from "@/lib/format";
+import { CURRENCIES, formatDate } from "@/lib/format";
+import { saveMyProfileAction } from "@/server/actions/profile";
 
 export function AccountOverview({ user }: { user: User }) {
 
@@ -30,23 +33,66 @@ export function AccountOverview({ user }: { user: User }) {
     bio: user.bio ?? "",
     city: user.city ?? "",
     language: user.preferredLocale,
+    countryCode: user.countryCode ?? "",
+    currency: user.preferredCurrency,
   });
   const [saving, setSaving] = React.useState(false);
   const [dirty, setDirty] = React.useState(false);
+  const [errors, setErrors] = React.useState<string | null>(null);
 
   function set<K extends keyof typeof form>(key: K, value: (typeof form)[K]) {
     setForm((f) => ({ ...f, [key]: value }));
     setDirty(true);
   }
 
-  function save(e: React.FormEvent) {
+  /**
+   * Choosing a country suggests its currency.
+   *
+   * Suggests, not dictates — it only moves the currency if the guest has not
+   * already chosen one themselves. Someone living in Lagos who prefers to see
+   * prices in dollars should not have that undone by filling in their country.
+   *
+   * The country does NOT filter search. You can be in Nigeria and browse
+   * Zanzibar; that is the whole point of the site.
+   */
+  const [currencyTouched, setCurrencyTouched] = React.useState(false);
+
+  function setCountry(code: string) {
+    setForm((f) => ({
+      ...f,
+      countryCode: code,
+      currency: currencyTouched ? f.currency : currencyForCountry(code),
+    }));
+    setDirty(true);
+  }
+
+  async function save(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
-    setTimeout(() => {
-      setSaving(false);
-      setDirty(false);
-      toast.success("Profile updated");
-    }, 700);
+    setErrors(null);
+
+    const res = await saveMyProfileAction({
+      displayName: form.displayName,
+      givenName: form.givenName,
+      familyName: form.familyName,
+      phone: form.phone,
+      bio: form.bio,
+      city: form.city,
+      countryCode: form.countryCode,
+      preferredCurrency: form.currency,
+      preferredLocale: form.language,
+    });
+
+    setSaving(false);
+
+    if (!res.ok) {
+      setErrors(res.error);
+      toast.error(res.error);
+      return;
+    }
+
+    setDirty(false);
+    toast.success("Profile updated");
   }
 
   return (
@@ -63,31 +109,20 @@ export function AccountOverview({ user }: { user: User }) {
           {/* ------------------------------------------------------ photo */}
           <Card>
             <CardHeader title="Photo" description="A clear face photo helps hosts accept your requests." />
-            <div className="flex items-center gap-5 px-5 pb-5">
-              <span className="relative flex size-24 shrink-0 overflow-hidden rounded-full bg-brand-subtle">
-                <SafeImage
-                  src={user.avatarUrl}
-                  alt={`${user.displayName}'s profile photo`}
-                  fill
-                  sizes="96px"
-                  className="object-cover"
-                  wrapperClassName="absolute inset-0"
-                />
-              </span>
-              <div className="space-y-2">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  leadingIcon={<Camera aria-hidden />}
-                  onClick={() => toast.message("Uploads connect once Supabase Storage is wired up.")}
-                >
-                  Change photo
-                </Button>
-                <p className="text-body-sm text-fg-muted">
-                  JPG, PNG or WebP. Up to 5 MB. Location data is stripped on upload.
-                </p>
-              </div>
+            {/*
+              * A real upload. This button used to open a toast reading
+              * "Uploads connect once Supabase Storage is wired up" — but the
+              * avatars bucket, its four policies and profiles.avatar_path had
+              * all existed for some time. Only the UI was missing, so every
+              * account kept the default silhouette while the card above
+              * explained that a clear face photo helps hosts accept requests.
+              */}
+            <div className="px-5 pb-5">
+              <AvatarUploader
+                initialUrl={user.avatarUrl}
+                displayName={user.displayName}
+                userId={user.id}
+              />
             </div>
           </Card>
 
@@ -148,6 +183,47 @@ export function AccountOverview({ user }: { user: User }) {
                 />
               </Field>
 
+              <Field
+                label="Country"
+                htmlFor="countryCode"
+                hint="Sets the currency you see prices in. It never limits which places you can search."
+              >
+                <Select
+                  id="countryCode"
+                  value={form.countryCode}
+                  onChange={(e) => setCountry(e.target.value)}
+                >
+                  <option value="">Select your country</option>
+                  {COUNTRIES.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+
+              <Field
+                label="Currency"
+                htmlFor="currency"
+                hint="What prices are shown in. You are still charged in the currency the host lists in."
+              >
+                <Select
+                  id="currency"
+                  value={form.currency}
+                  onChange={(e) => {
+                    // Mark it chosen, so picking a country later leaves it alone.
+                    setCurrencyTouched(true);
+                    set("currency", e.target.value as typeof form.currency);
+                  }}
+                >
+                  {Object.entries(CURRENCIES).map(([code, meta]) => (
+                    <option key={code} value={code}>
+                      {code} — {meta.name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+
               <Field label="Preferred language" htmlFor="language">
                 <Select value={form.language} onChange={(e) => set("language", e.target.value)}>
                   {LANGUAGES.map((l) => (
@@ -203,10 +279,19 @@ export function AccountOverview({ user }: { user: User }) {
                     <Phone className="size-4 text-fg-muted" aria-hidden />
                     Phone
                   </span>
-                  {user.phone ? (
+                  {/*
+                    * Three states, not two. This read `user.phone ? Verified
+                    * : "Not added"`, so typing any string into the field
+                    * awarded a verification badge nobody had earned — and the
+                    * badge is there precisely so a host can tell the
+                    * difference.
+                    */}
+                  {!user.phone ? (
+                    <Badge tone="neutral" size="sm">Not added</Badge>
+                  ) : user.phoneVerifiedAt ? (
                     <Badge tone="success" size="sm"><BadgeCheck aria-hidden />Verified</Badge>
                   ) : (
-                    <Badge tone="neutral" size="sm">Not added</Badge>
+                    <Badge tone="warning" size="sm">Unverified</Badge>
                   )}
                 </li>
                 <li className="flex items-center justify-between gap-3">
@@ -234,14 +319,20 @@ export function AccountOverview({ user }: { user: User }) {
                 </div>
                 <div className="flex justify-between gap-3">
                   <dt className="text-fg-muted">Country</dt>
+                  {/*
+                   * countryName() rather than the raw code, which is null on
+                   * every account — Google does not supply one and nothing
+                   * asked until now. The row rendered as a lone globe icon
+                   * with nothing beside it.
+                   */}
                   <dd className="inline-flex items-center gap-1.5 font-medium text-fg">
                     <Globe className="size-3.5 text-fg-muted" aria-hidden />
-                    {user.countryCode}
+                    {countryName(form.countryCode)}
                   </dd>
                 </div>
                 <div className="flex justify-between gap-3">
                   <dt className="text-fg-muted">Currency</dt>
-                  <dd className="font-medium text-fg">{user.preferredCurrency}</dd>
+                  <dd className="font-medium text-fg">{form.currency}</dd>
                 </div>
               </dl>
             </div>

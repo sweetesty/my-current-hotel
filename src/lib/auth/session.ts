@@ -55,7 +55,39 @@ export const getSession = cache(async (): Promise<Session | null> => {
   const userId = claims.sub as string | undefined;
   if (!userId) return null;
 
-  const roles = (Array.isArray(claims.app_roles) ? claims.app_roles : []) as UserRole[];
+  /**
+   * The claim first, the TABLE second.
+   *
+   * app_roles is minted by a custom access token hook — which was never
+   * configured on this project. So this array was empty for everyone,
+   * always: session.isAdmin was false for the only admin_super on the
+   * platform, session.isHost false for every host, and every requireRole()
+   * check failed. Granting a role in user_roles changed nothing anywhere.
+   *
+   * The same gap existed in the database (app.roles(), fixed in 0074), which
+   * is why the admin screens showed almost nothing — both halves of the
+   * authorization system were reading a claim nobody writes.
+   *
+   * public.user_roles is where roles are granted, revoked and audited, so it
+   * is the truth; the claim is a cache of it. Falling back costs one query on
+   * requests where the claim is absent, and means a revocation takes effect
+   * immediately rather than whenever the token next rotates.
+   *
+   * This is not a weakening: the lookup is keyed on the sub of a
+   * signature-verified token. A caller still cannot choose their own roles.
+   */
+  let roles = (Array.isArray(claims.app_roles) ? claims.app_roles : []) as UserRole[];
+
+  if (roles.length === 0) {
+    const { data: roleRows } = await supabase
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", userId)
+      .is("revoked_at", null);
+
+    roles = (roleRows ?? []).map((row) => row.role as UserRole);
+  }
+
   const accountStatus = (claims.account_status as string) ?? "active";
 
   // Assurance level 2 means a second factor was actually presented for this

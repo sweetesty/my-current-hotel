@@ -149,3 +149,31 @@ export const getRatingBreakdown = cache(
     };
   },
 );
+
+/**
+ * Both sides of one booking's review exchange.
+ *
+ * The review page searched the review FIXTURES for a matching booking id, so
+ * it never found an existing review of a real stay — a guest who had already
+ * written one was offered a blank form, and the "has your host reviewed you"
+ * half could never be true.
+ *
+ * RLS decides visibility: a review that has not published yet is readable by
+ * its author, which is exactly what this page needs to show somebody their
+ * own pending review without leaking the other side's.
+ */
+export const getReviewsForBooking = cache(async (bookingId: string): Promise<Review[]> => {
+  const supabase = await createClient();
+
+  const { data, error } = await supabase
+    .from("reviews")
+    .select(SELECT)
+    .eq("booking_id", bookingId);
+
+  if (error) {
+    console.error("getReviewsForBooking:", error.message);
+    return [];
+  }
+
+  return (data ?? []).map(toReview);
+});

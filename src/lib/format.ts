@@ -89,9 +89,32 @@ export function formatPercent(fraction: number, locale = "en-NG", digits = 1) {
 /* ------------------------------------------------------------------ dates */
 
 /** Parse a 'YYYY-MM-DD' stay date as a LOCAL calendar date, not a UTC instant. */
+/**
+ * A date string as LOCAL midnight.
+ *
+ * Deliberately not `new Date(iso)`: for a bare `YYYY-MM-DD`, the spec says to
+ * parse that as UTC, so a guest east of Greenwich sees check-in shift to the
+ * previous day. Splitting the parts and constructing locally keeps a calendar
+ * date meaning the same day everywhere.
+ *
+ * It must also accept a TIMESTAMP. This split on "-" and fed the remainder to
+ * Number(), so `"2026-11-10 19:47:06.033155+00"` gave
+ * `Number("10 19:47:06.033155+00")` → NaN → Invalid Date, and every caller
+ * rendered an em dash. That is why the receipt was headed "Issued —" with the
+ * booking's created_at sitting in the row the whole time. Only the date
+ * portion is taken, which is what every caller here wants — these format
+ * calendar days, never times.
+ */
 export function parseDate(iso: string) {
-  const [y, m, d] = iso.split("-").map(Number);
-  return new Date(y!, m! - 1, d!);
+  const datePart = iso.trim().split(/[T\s]/)[0]!;
+  const [y, m, d] = datePart.split("-").map(Number);
+
+  // Guard the whole triple: a malformed string must produce an Invalid Date
+  // for formatDate to catch, not a silently wrong one.
+  if (!y || !m || !d || Number.isNaN(y) || Number.isNaN(m) || Number.isNaN(d)) {
+    return new Date(NaN);
+  }
+  return new Date(y, m - 1, d);
 }
 
 export function toISODate(date: Date) {
@@ -200,4 +223,22 @@ export function ratingLabel(rating: number) {
   if (rating >= 3.8) return "Good";
   if (rating >= 3.0) return "Pleasant";
   return "Review score";
+}
+
+/**
+ * A Postgres `time` value as people write it.
+ *
+ * The column comes back as "15:00:00", and the trip page printed it raw —
+ * "From 15:00:00", "By 11:00:00" — which reads like machine output on a page
+ * otherwise written in sentences. Seconds are never meaningful for a check-in
+ * time.
+ *
+ * Returns the input unchanged if it is not the shape expected, rather than
+ * mangling an unfamiliar value into something wrong.
+ */
+export function formatTimeOfDay(value: string | null | undefined): string {
+  if (!value) return "";
+  const m = /^(\d{1,2}):(\d{2})(?::\d{2})?/.exec(value.trim());
+  if (!m) return value;
+  return `${m[1]!.padStart(2, "0")}:${m[2]}`;
 }

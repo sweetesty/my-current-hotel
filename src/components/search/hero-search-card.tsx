@@ -12,8 +12,18 @@ import { formatDate, formatDateRange } from "@/lib/format";
 import { recordSearch, useRecentSearches } from "@/lib/recent-searches";
 import { cn } from "@/lib/utils";
 
+/**
+ * Popover shell, capped to the room Radix actually found.
+ *
+ * Radix flips a popover above the trigger when there is no space below — and
+ * with no height limit it then overflows the TOP of the window instead, which
+ * is how the date picker ended up with its month headings cut off above the
+ * viewport. "--radix-popover-content-available-height" is the measured space
+ * on whichever side it chose, so capping to it means the panel always fits and
+ * scrolls internally rather than escaping the screen.
+ */
 const popoverClass =
-  "z-50 rounded-2xl border border-border bg-surface-overlay p-5 shadow-e4 animate-scale-in";
+  "z-50 max-h-[var(--radix-popover-content-available-height)] overflow-y-auto overscroll-contain rounded-2xl border border-border bg-surface-overlay p-5 shadow-e4 animate-scale-in";
 
 /**
  * The floating hero search card.
@@ -68,8 +78,31 @@ export function HeroSearchCard({ className }: { className?: string }) {
     router.push(href);
   }
 
+  /**
+   * One height for all three fields.
+   *
+   * It was "py-3" with no fixed height, so each field ended up as tall as its
+   * own contents — fine while they all held a line of text, wrong the moment
+   * the destination field became a bare input and collapsed shorter than the
+   * dates and guests boxes beside it.
+   *
+   * An explicit height plus flex centring means they match by construction
+   * rather than by coincidence.
+   *
+   * h-14 rather than something tighter: these are the primary targets on the
+   * page and the card has room, so the generous box reads better and clears
+   * the 44px minimum touch target comfortably on a phone.
+   */
   const fieldClass =
-    "w-full rounded-lg border border-border bg-surface px-3.5 py-3 text-left transition-[border-color,box-shadow] duration-150 hover:border-border-strong focus-visible:border-brand";
+    "flex h-14 w-full items-center rounded-lg border border-border bg-surface px-3.5 text-left transition-[border-color,box-shadow] duration-150 hover:border-border-strong " +
+    // One focus treatment, drawn on the FIELD BOX.
+    //
+    // The global :focus-visible outline lands on whatever is focused — for
+    // the destination field that is the inner <input>, which sits inside this
+    // box, so it drew a green pill inset from the border instead of matching
+    // it. focus-within moves the ring to the box the eye reads as the field,
+    // and destination-input suppresses the inner one.
+    "focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/20 focus-visible:border-brand";
 
   return (
     <form
@@ -139,28 +172,49 @@ export function HeroSearchCard({ className }: { className?: string }) {
           } as React.CSSProperties
         }
       >
-        {/* ------------------------------------------------------ destination */}
-        <div style={{ "--i": 0 } as React.CSSProperties}>
+        {/* ------------------------------------------------------ destination
+          *
+          * DESCENDING z-index down the card, and it is load-bearing.
+          *
+          * The ".stagger > *" rule animates transform and opacity with
+          * animation-fill-mode "both", so each field sits in its own stacking
+          * context — and a filling animation keeps that context indefinitely,
+          * even though the keyframe ends at "transform: none". The destination
+          * dropdown's own z-50 is therefore trapped inside this wrapper, and
+          * the WHEN / WHO fields below painted straight over it.
+          *
+          * Ordering the wrappers high-to-low means each field's popover can
+          * cover the fields beneath it, which is the only direction any of
+          * them open.
+          */}
+        <div className="relative z-30" style={{ "--i": 0 } as React.CSSProperties}>
           <label htmlFor="hero-destination" className="mb-1.5 block text-overline text-fg-subtle">
             Where
           </label>
-          <div className={cn(fieldClass, "flex items-center gap-2.5 py-0 pl-3.5 pr-2")}>
-            <MapPin className="size-4 shrink-0 text-fg-subtle" aria-hidden />
-            <DestinationInput
-              id="hero-destination"
-              value={place}
-              onChange={setPlace}
-              onSelect={() => setDatesOpen(true)}
-              placeholder="City, region or property"
-              showIcon={false}
-              className="h-12 min-w-0 flex-1"
-              inputClassName="text-body"
-            />
-          </div>
+          {/*
+            * The component owns the WHOLE field, icon included.
+            *
+            * The MapPin used to sit outside it, which made the component's
+            * root the inner flex-1 input rather than the bordered box. The
+            * suggestions panel anchors to that root — so it was measured
+            * against, and aligned to, something ~40px narrower and inset from
+            * the box the eye reads as the field. That is why the list hung off
+            * to one side looking detached from the input it belongs to.
+            */}
+          <DestinationInput
+            id="hero-destination"
+            value={place}
+            onChange={setPlace}
+            onSelect={() => setDatesOpen(true)}
+            placeholder="City, region or property"
+            icon={MapPin}
+            className={cn(fieldClass, "px-0")}
+            inputClassName="text-body"
+          />
         </div>
 
         {/* ------------------------------------------------------------ dates */}
-        <div style={{ "--i": 1 } as React.CSSProperties}>
+        <div className="relative z-20" style={{ "--i": 1 } as React.CSSProperties}>
           <span className="mb-1.5 block text-overline text-fg-subtle">When</span>
           <Popover.Root open={datesOpen} onOpenChange={setDatesOpen}>
             <Popover.Trigger asChild>
@@ -183,6 +237,24 @@ export function HeroSearchCard({ className }: { className?: string }) {
                 align="start"
                 sideOffset={10}
                 collisionPadding={16}
+                /*
+                 * Height capped INLINE, not by a utility class.
+                 *
+                 * Radix flips the panel above the trigger when there is no
+                 * room below, and without a cap it then runs off the TOP of
+                 * the window — which is how the calendar lost its month
+                 * headings on a short window. The custom property is the space
+                 * Radix measured on whichever side it chose.
+                 *
+                 * Inline because this must not be droppable: a utility class
+                 * can lose to another rule or be purged, and the failure mode
+                 * here is content positioned off-screen with no way to reach
+                 * it. The vh term is a floor for any case where Radix has not
+                 * set the variable yet on first paint.
+                 */
+                style={{
+                  maxHeight: "min(var(--radix-popover-content-available-height, 80vh), 80vh)",
+                }}
                 className={cn(popoverClass, "w-[min(92vw,660px)]")}
               >
                 <DateRangeCalendar
@@ -201,7 +273,7 @@ export function HeroSearchCard({ className }: { className?: string }) {
         </div>
 
         {/* ----------------------------------------------------------- guests */}
-        <div style={{ "--i": 2 } as React.CSSProperties}>
+        <div className="relative z-10" style={{ "--i": 2 } as React.CSSProperties}>
           <span className="mb-1.5 block text-overline text-fg-subtle">Who</span>
           <Popover.Root open={guestsOpen} onOpenChange={setGuestsOpen}>
             <Popover.Trigger asChild>
@@ -215,6 +287,24 @@ export function HeroSearchCard({ className }: { className?: string }) {
                 align="start"
                 sideOffset={10}
                 collisionPadding={16}
+                /*
+                 * Height capped INLINE, not by a utility class.
+                 *
+                 * Radix flips the panel above the trigger when there is no
+                 * room below, and without a cap it then runs off the TOP of
+                 * the window — which is how the calendar lost its month
+                 * headings on a short window. The custom property is the space
+                 * Radix measured on whichever side it chose.
+                 *
+                 * Inline because this must not be droppable: a utility class
+                 * can lose to another rule or be purged, and the failure mode
+                 * here is content positioned off-screen with no way to reach
+                 * it. The vh term is a floor for any case where Radix has not
+                 * set the variable yet on first paint.
+                 */
+                style={{
+                  maxHeight: "min(var(--radix-popover-content-available-height, 80vh), 80vh)",
+                }}
                 className={popoverClass}
               >
                 <GuestSelector value={guests} onChange={setGuests} />

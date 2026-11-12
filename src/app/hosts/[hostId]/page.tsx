@@ -10,16 +10,16 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { SafeImage } from "@/components/ui/safe-image";
-import { propertiesByHost } from "@/lib/data/properties";
-import { reviewsForHost } from "@/lib/data/reviews";
-import { getUser, isHost } from "@/lib/data/users";
+import { getPublishedPropertiesByHost } from "@/server/queries/properties";
+import { getReviewsForHost } from "@/server/queries/reviews";
+import { getPublicProfile } from "@/server/queries/profiles";
 import { formatDate } from "@/lib/format";
 
 type Props = { params: Promise<{ hostId: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { hostId } = await params;
-  const host = getUser(hostId);
+  const host = await getPublicProfile(hostId);
   if (!host) return { title: "Host not found" };
   return {
     title: `${host.displayName} — host`,
@@ -38,14 +38,34 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
  */
 export default async function HostProfilePage({ params }: Props) {
   const { hostId } = await params;
-  const host = getUser(hostId);
 
-  // A non-host or a suspended account 404s rather than rendering an empty
-  // profile — an empty page still confirms the account exists.
-  if (!host || !isHost(host) || host.accountStatus !== "active") notFound();
+  /**
+   * Real data, through the public profile view.
+   *
+   * This page read getUser, propertiesByHost and reviewsForHost from the
+   * FIXTURES, so a real host id found nobody and a fixture id showed a
+   * person who does not exist alongside listings that are not theirs.
+   */
+  const host = await getPublicProfile(hostId);
+  if (!host) notFound();
 
-  const listings = propertiesByHost(host.id).filter((p) => p.status === "published");
-  const reviews = reviewsForHost(host.id).filter((r) => r.status === "published");
+  const [listings, allReviews] = await Promise.all([
+    getPublishedPropertiesByHost(host.id),
+    getReviewsForHost(host.id),
+  ]);
+
+  /**
+   * A host with no published listing 404s.
+   *
+   * The old check asked isHost() and the account status. getPublicProfile
+   * exposes neither — deliberately, since account status is nobody else's
+   * business — so the test is the one that actually matters to a visitor:
+   * is there anything here to see. An empty profile page still confirms an
+   * account exists, which is what the original note was guarding against.
+   */
+  if (listings.length === 0) notFound();
+
+  const reviews = allReviews.filter((r) => r.status === "published");
 
   const avgRating = listings.length
     ? listings.reduce((n, p) => n + p.ratingAvg * p.ratingCount, 0) /

@@ -1,8 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { bookingsForHost } from "@/lib/data/bookings";
-import { propertiesById } from "@/lib/data/properties";
-import { currentHost, usersById } from "@/lib/data/users";
+import { getMyReservations } from "@/server/queries/bookings";
+import { getMyPropertyMap } from "@/server/queries/properties";
+import { getPublicProfiles, requireMyProfile } from "@/server/queries/profiles";
 
 /**
  * Reservation export, as CSV.
@@ -42,14 +42,28 @@ const COLUMNS = [
   "cancellation_reason",
 ] as const;
 
+/**
+ * Real reservations, not fixtures.
+ *
+ * This read bookingsForHost(currentHost.id) from the demo dataset, so the
+ * file a host downloaded to reconcile against their own books described
+ * somebody who does not exist. It is the worst possible place for sample
+ * data: a CSV looks authoritative, opens in a spreadsheet, and gets filed.
+ *
+ * getMyReservations reads through RLS as the signed-in host, which is also
+ * why there is still no host id in the query string to tamper with.
+ */
 export async function GET(request: NextRequest) {
-  const host = currentHost;
+  await requireMyProfile();
   const { searchParams } = new URL(request.url);
 
   const from = searchParams.get("from");
   const to = searchParams.get("to");
 
-  let rows = bookingsForHost(host.id);
+  const [propertyMap, all] = await Promise.all([getMyPropertyMap(), getMyReservations()]);
+  const guestMap = await getPublicProfiles(all.map((b) => b.guestId));
+
+  let rows = all;
 
   // Inclusive on both ends: a host asking for "January" means the 31st too.
   if (from) rows = rows.filter((b) => b.checkIn >= from);
@@ -60,9 +74,9 @@ export async function GET(request: NextRequest) {
   const lines = [COLUMNS.join(",")];
 
   for (const b of rows) {
-    const property = propertiesById[b.propertyId];
+    const property = propertyMap[b.propertyId];
     const unit = property?.units.find((u) => u.id === b.unitId);
-    const guest = usersById[b.guestId];
+    const guest = guestMap[b.guestId];
 
     lines.push(
       [

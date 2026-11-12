@@ -5,6 +5,7 @@ import {
   ArrowLeft, CalendarDays, MessageSquare, Phone, Users, Wallet,
 } from "lucide-react";
 
+import { RequestDecision } from "@/components/host/request-decision";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { hostNav } from "@/components/layout/host-nav";
 import { hostTabs } from "@/components/layout/mobile-tabs";
@@ -188,10 +189,15 @@ export default async function HostReservationPage({ params }: Props) {
             <CardHeader title="Actions" />
             <div className="flex flex-wrap gap-2 p-5 pt-0">
               {booking.status === "pending_host" && (
-                <>
-                  <Button size="sm">Accept request</Button>
-                  <Button size="sm" variant="secondary">Decline</Button>
-                </>
+                /*
+                 * The third copy of this decision, and the third dead one.
+                 * Same component as the list and the queue.
+                 */
+                <RequestDecision
+                  bookingRef={booking.ref}
+                  bookingId={booking.id}
+                  respondBy={booking.hostRespondBy ?? null}
+                />
               )}
               <Button size="sm" variant="secondary" className="text-danger-fg" asChild>
                 <Link href={`/host/reservations/${booking.ref}/cancel`}>Cancel reservation</Link>

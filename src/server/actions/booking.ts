@@ -105,6 +105,16 @@ const HoldInput = z.object({
   quoteId: z.string().uuid(),
   guestMessage: z.string().trim().max(1000).optional(),
   specialRequests: z.string().trim().max(1000).optional(),
+  /**
+   * The contact number the guest typed at checkout.
+   *
+   * The form asks for this under "Only shared with a host 48 hours before
+   * check-in", and it was being thrown away — the action never forwarded it,
+   * so the host's reservation card read "No phone on file" for a guest who
+   * had just supplied one. Stored on the profile, which is where the rest of
+   * the app reads a contact number from.
+   */
+  guestPhone: z.string().trim().max(32).optional(),
 });
 
 export type HoldResult =
@@ -148,13 +158,44 @@ export async function createHoldAction(input: z.infer<typeof HoldInput>): Promis
 
   const booking = data as { booking_ref: string; hold_expires_at: string | null };
 
+  /**
+   * Keep the phone number, if the profile has none.
+   *
+   * Only filled in when missing: a number already on the profile is the one
+   * the guest chose to keep, and a one-off booking contact should not quietly
+   * overwrite it. Failure here is logged and ignored — a missing phone must
+   * never cost somebody their hold, which is the thing protecting their dates.
+   */
+  if (parsed.data.guestPhone) {
+    const { error: phoneError } = await supabase
+      .from("profiles")
+      .update({ phone_e164: parsed.data.guestPhone })
+      .eq("id", session.userId)
+      .is("phone_e164", null);
+
+    if (phoneError) console.warn("createHoldAction: could not save phone —", phoneError.message);
+  }
+
   return { ok: true, bookingRef: booking.booking_ref, holdExpiresAt: booking.hold_expires_at };
 }
 
 /* ---------------------------------------------------------------- payment */
 
 export type PaymentResult =
-  | { ok: true; authorizationUrl: string }
+  | {
+      ok: true;
+      /**
+       * Opaque handle to the transaction this server just priced.
+       *
+       * Paystack Inline resumes it. The guest never leaves the site, and —
+       * more importantly — the browser never supplies an amount: it was read
+       * from the booking row before this ran.
+       */
+      accessCode: string;
+      /** Hosted-page URL, kept as a fallback where the popup cannot run. */
+      authorizationUrl: string;
+      reference: string;
+    }
   | { ok: false; error: string };
 
 /**
@@ -170,9 +211,29 @@ export async function initializePaymentAction(bookingRef: string): Promise<Payme
   if (!session) return { ok: false, error: "Sign in to continue." };
 
   const hdrs = await headers();
-  const origin =
-    process.env.NEXT_PUBLIC_SITE_URL ??
-    `${hdrs.get("x-forwarded-proto") ?? "http"}://${hdrs.get("host")}`;
+
+  /**
+   * The request's OWN host, not the configured site URL.
+   *
+   * This is a loopback call to our own route, so the only origin that is
+   * certainly reachable is the one this request arrived on. It read
+   * NEXT_PUBLIC_SITE_URL first, which is set to http://localhost:3000 — and
+   * when the dev server is on 3001 (as it is whenever 3000 is taken) the
+   * action called a port with nothing listening and every payment failed with
+   * "We could not start the payment".
+   *
+   * The same trap exists in production behind a proxy or on a preview
+   * deployment, where the canonical site URL is not the host actually serving
+   * the request.
+   *
+   * NEXT_PUBLIC_SITE_URL remains the fallback for any context with no host
+   * header, and is still the right source for canonical and emailed links —
+   * those must point at the real site, which is the opposite requirement.
+   */
+  const host = hdrs.get("host");
+  const origin = host
+    ? `${hdrs.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https")}://${host}`
+    : (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000");
 
   // Cookies have to be forwarded explicitly: a server-to-server fetch carries
   // no browser cookie jar, and the route authenticates the caller.
@@ -183,15 +244,28 @@ export async function initializePaymentAction(bookingRef: string): Promise<Payme
       cookie: hdrs.get("cookie") ?? "",
       "x-forwarded-for": clientIp(hdrs),
     },
-    body: JSON.stringify({ bookingRef, idempotencyKey: randomUUID() }),
+    /**
+     * The reference and nothing else.
+     *
+     * The route's body schema is `.strict()` — deliberately, so a client
+     * cannot smuggle in a field that touches money — and it rejected the
+     * `idempotencyKey` this used to send with
+     * `Unrecognized key: "idempotencyKey"`. Every payment failed with a
+     * message that pointed at nothing a guest could act on.
+     *
+     * The key was never read: the route derives its own payment reference
+     * from the booking, which is what makes a retry land on the same payment
+     * rather than a new one.
+     */
+    body: JSON.stringify({ bookingRef }),
     cache: "no-store",
   });
 
   const body = (await res.json().catch(() => null)) as
-    | { authorizationUrl?: string; error?: { message?: string } }
+    | { authorizationUrl?: string; accessCode?: string; reference?: string; error?: { message?: string } }
     | null;
 
-  if (!res.ok || !body?.authorizationUrl) {
+  if (!res.ok || !body?.accessCode) {
     console.error("initializePaymentAction:", res.status, body);
     return {
       ok: false,
@@ -199,7 +273,14 @@ export async function initializePaymentAction(bookingRef: string): Promise<Payme
     };
   }
 
-  return { ok: true, authorizationUrl: body.authorizationUrl };
+  return {
+    ok: true,
+    // Inline resumes this transaction; the URL is kept as a fallback for a
+    // browser that cannot run the popup.
+    accessCode: body.accessCode,
+    authorizationUrl: body.authorizationUrl ?? "",
+    reference: body.reference ?? "",
+  };
 }
 
 /* ----------------------------------------------------------------- errors */

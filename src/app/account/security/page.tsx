@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 
 import { AccountSecurity } from "@/components/account/account-security";
 import { requireMyProfile } from "@/server/queries/profiles";
+import { getMySessions } from "@/server/queries/sessions";
 
 export const metadata: Metadata = {
   title: "Security",
@@ -16,7 +17,7 @@ export const metadata: Metadata = {
  * email and preferences regardless of who they actually were.
  */
 export default async function Page() {
-  const user = await requireMyProfile();
+  const [user, sessions] = await Promise.all([requireMyProfile(), getMySessions()]);
 
-  return <AccountSecurity user={user} />;
+  return <AccountSecurity user={user} sessions={sessions} />;
 }

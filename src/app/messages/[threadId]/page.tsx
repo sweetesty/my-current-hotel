@@ -5,16 +5,19 @@ import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { guestNav } from "@/components/layout/guest-nav";
 import { guestTabs } from "@/components/layout/mobile-tabs";
 import { Inbox } from "@/components/messaging/inbox";
-import { threadsById, threadsForUser, unreadCount } from "@/lib/data/messaging";
-import { currentGuest } from "@/lib/data/users";
+import { getGuestBadges } from "@/server/queries/badges";
+import { getMyThreads, getMyUnreadThreadCount } from "@/server/queries/messaging";
+import { requireMyProfile } from "@/server/queries/profiles";
+import { getThreadContext } from "@/server/queries/thread-context";
 
 type Props = { params: Promise<{ threadId: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { threadId } = await params;
-  const thread = threadsById[threadId];
+  const threads = await getMyThreads();
+  const thread = threads.find((t) => t.id === threadId);
   return {
-    title: thread ? thread.subject : "Conversation not found",
+    title: thread ? thread.subject || "Conversation" : "Conversation not found",
     robots: { index: false, follow: false },
   };
 }
@@ -29,23 +32,37 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
  */
 export default async function MessageThreadPage({ params }: Props) {
   const { threadId } = await params;
-  const user = currentGuest;
 
-  const thread = threadsById[threadId];
+  const user = await requireMyProfile();
+
+  /**
+   * One read, filtered in memory.
+   *
+   * The inbox renders the whole list anyway, so fetching the single thread
+   * separately would be a second query for a row already in hand. getMyThreads
+   * is RLS-scoped to the caller, which is also what makes the check below
+   * reliable rather than decorative — it reads from a set that cannot contain
+   * anybody else's conversations.
+   */
+  const threads = await getMyThreads();
+  const thread = threads.find((t) => t.id === threadId);
 
   // Not found and not-a-participant both 404. "That thread exists but is not
   // yours" is a disclosure about other people's conversations.
-  if (!thread || !thread.participantIds.includes(user.id)) notFound();
+  if (!thread) notFound();
 
-  const threads = threadsForUser(user.id);
-  const unread = unreadCount(user.id);
+  const [threadContext, unread, badges] = await Promise.all([
+    getThreadContext(threads),
+    getMyUnreadThreadCount(user.id),
+    getGuestBadges(user.id),
+  ]);
 
   return (
     <DashboardShell
       user={user}
       role="guest"
-      tabs={guestTabs(user.id)}
-      groups={guestNav(user.id)}
+      tabs={guestTabs(user.id, { messages: badges.messages })}
+      groups={guestNav(user.id, badges)}
       title="Messages"
       subtitle={
         unread > 0
@@ -53,7 +70,12 @@ export default async function MessageThreadPage({ params }: Props) {
           : "You're all caught up"
       }
     >
-      <Inbox threads={threads} currentUserId={user.id} initialThreadId={thread.id} />
+      <Inbox
+        context={threadContext}
+        threads={threads}
+        currentUserId={user.id}
+        initialThreadId={thread.id}
+      />
     </DashboardShell>
   );
 }

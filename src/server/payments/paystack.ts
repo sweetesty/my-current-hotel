@@ -329,12 +329,33 @@ export function payoutReference(payoutId: string) {
 }
 
 /**
- * Paystack settles in the merchant account's currency. A charge in a currency
- * the account does not support fails at initialize time, so we check first and
- * give the guest a clear message instead of a gateway error.
+ * What THIS merchant account can actually charge in.
+ *
+ * This was a hardcoded ["NGN","GHS","ZAR","KES","USD"] — the currencies
+ * Paystack supports as a company, not the ones enabled on our integration.
+ * They are not the same thing, and the gap is a real failure: a guest booking
+ * a Lisbon listing priced in dollars passed this check, reached Paystack, and
+ * got back
+ *
+ *     {"status":false,"message":"Currency not supported by merchant"}
+ *
+ * which the checkout reported as "our payment provider didn't respond". It
+ * responded immediately and said exactly what was wrong; we mistranslated a
+ * validation error into an outage, and a guest who would have happily paid in
+ * naira was simply stuck. Probed against the live key: NGN succeeds, GHS, ZAR,
+ * KES and USD are all refused.
+ *
+ * Configurable, because enabling a currency is a Paystack dashboard setting
+ * and should not need a code change to follow — but it defaults to NGN alone,
+ * because offering a currency we cannot collect is worse than offering one.
  */
-export const SUPPORTED_CURRENCIES = ["NGN", "GHS", "ZAR", "KES", "USD"] as const;
+export const SUPPORTED_CURRENCIES = (
+  process.env.PAYSTACK_CURRENCIES ?? "NGN"
+)
+  .split(",")
+  .map((c) => c.trim().toUpperCase())
+  .filter(Boolean);
 
 export function isSupportedCurrency(currency: string): boolean {
-  return (SUPPORTED_CURRENCIES as readonly string[]).includes(currency);
+  return SUPPORTED_CURRENCIES.includes(currency.toUpperCase());
 }

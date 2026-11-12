@@ -28,10 +28,17 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-/** "Today" is pinned to the sample data's reference date. */
-const TODAY = "2026-11-02";
-const MONTH_START = "2026-11-01";
-const MONTH_END = "2026-11-30";
+/**
+ * Today, and the month around it, read when the page renders.
+ *
+ * These were pinned to the sample data's reference date, so "arriving
+ * today" and "departing today" were answers about 2 November however long
+ * ago that was — a host would never see an arrival on the day it happened.
+ */
+const NOW = new Date();
+const TODAY = NOW.toISOString().slice(0, 10);
+const MONTH_START = new Date(NOW.getFullYear(), NOW.getMonth(), 1).toISOString().slice(0, 10);
+const MONTH_END = new Date(NOW.getFullYear(), NOW.getMonth() + 1, 0).toISOString().slice(0, 10);
 
 export default async function HostOverviewPage() {
   const host = await requireMyProfile();
@@ -110,14 +117,38 @@ export default async function HostOverviewPage() {
       body: `${formatMoney(p.amountMinor, p.currency)} to ${p.bankName} ••••${p.accountLast4}`,
       href: "/host/earnings/payouts",
     })),
-    ...unreadThreads.slice(0, 2).map((t) => ({
-      id: `t_${t.id}`,
-      at: t.lastMessageAt,
-      icon: MessageSquare,
-      title: `Message from ${userMap[t.participantIds.find((i) => i !== host.id) ?? ""]?.displayName}`,
-      body: t.messages[t.messages.length - 1]!.body.slice(0, 90),
-      href: `/host/inbox?thread=${t.id}`,
-    })),
+    /**
+     * The host's whole dashboard used to die here.
+     *
+     *     Cannot read properties of undefined (reading 'body')
+     *
+     * `t.messages[t.messages.length - 1]!` — the `!` asserted that an unread
+     * thread always carries its messages. It does not: the list query returns
+     * threads without hydrating every message, and a thread whose only
+     * message is awaiting moderation has none the host may read. On an empty
+     * array that index is -1, which is undefined, and the assertion turned a
+     * missing preview into a crashed page.
+     *
+     * This is almost certainly the "messaging a guest as a host didn't work"
+     * you hit: the send itself was fine — the screen behind it threw.
+     *
+     * The query layer already maps the readable column into `body`, so a
+     * missing preview here means there is no message to show — not that the
+     * text is hidden.
+     */
+    ...unreadThreads.slice(0, 2).map((t) => {
+      const latest = t.messages?.at(-1);
+      const preview = latest?.body ?? "";
+
+      return {
+        id: `t_${t.id}`,
+        at: t.lastMessageAt,
+        icon: MessageSquare,
+        title: `Message from ${userMap[t.participantIds.find((i) => i !== host.id) ?? ""]?.displayName ?? "a guest"}`,
+        body: preview ? preview.slice(0, 90) : "Open the conversation to read it.",
+        href: `/host/inbox?thread=${t.id}`,
+      };
+    }),
   ]
     .sort((a, b) => b.at.localeCompare(a.at))
     .slice(0, 6);

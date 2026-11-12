@@ -22,7 +22,18 @@ export function PriceBreakdown({
   showPayoutSplit?: boolean;
 }) {
   const { currency } = breakdown;
-  const lines = breakdown.lines.filter((l) => l.kind !== "total");
+
+  /**
+   * Defensive, because this is money on a page somebody has already paid for.
+   *
+   * `breakdown.lines.filter(...)` threw on a real booking whose stored
+   * price_breakdown used the pricing RPC's shape and had no `lines` key at
+   * all — taking the whole trip page down rather than omitting one card.
+   * server/queries/bookings now normalises both shapes, which is the actual
+   * fix; this is the backstop, because a booking the guest cannot open is
+   * much worse than a breakdown they cannot see.
+   */
+  const lines = (breakdown.lines ?? []).filter((l) => l.kind !== "total");
 
   return (
     <div className={cn("space-y-3", className)}>

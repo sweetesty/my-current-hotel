@@ -11,6 +11,8 @@ export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
 /** Below this a photo looks soft on a listing page, so it is worth refusing. */
 export const MIN_IMAGE_EDGE = 1024;
+/** An avatar is shown at 96px; anything legible at that size is fine. */
+export const MIN_AVATAR_EDGE = 128;
 
 export type PreparedImage = { blob: Blob; width: number; height: number; type: string };
 
@@ -30,7 +32,21 @@ export type PreparedImage = { blob: Blob; width: number; height: number; type: s
  * the pixels any listing page displays, and on mobile data those bytes cost a
  * guest real money.
  */
-export async function prepareImage(file: File, maxEdge = 2560): Promise<PreparedImage> {
+export async function prepareImage(
+  file: File,
+  maxEdge = 2560,
+  /**
+   * Smallest acceptable edge.
+   *
+   * Defaults to the listing-photography rule, where a 400px image of a
+   * bedroom genuinely is too poor to publish. An avatar is a different
+   * question entirely — it renders at 96px at its largest and 24px in the
+   * header — so holding profile photos to 1024px rejected ordinary, perfectly
+   * usable pictures with "That photo could not be processed", which does not
+   * even hint at the real reason.
+   */
+  minEdge = MIN_IMAGE_EDGE,
+): Promise<PreparedImage> {
   const url = URL.createObjectURL(file);
 
   try {
@@ -41,7 +57,7 @@ export async function prepareImage(file: File, maxEdge = 2560): Promise<Prepared
       image.src = url;
     });
 
-    if (Math.min(img.naturalWidth, img.naturalHeight) < MIN_IMAGE_EDGE) {
+    if (Math.min(img.naturalWidth, img.naturalHeight) < minEdge) {
       throw new Error("too-small");
     }
 

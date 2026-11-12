@@ -9,6 +9,7 @@ import {
   ShieldCheck, Smartphone, TriangleAlert,
 } from "lucide-react";
 import { toast } from "sonner";
+import { saveHostProfileAction } from "@/server/actions/profile";
 
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { hostNav } from "@/components/layout/host-nav";
@@ -17,7 +18,7 @@ import { Badge, VerificationBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Alert } from "@/components/ui/feedback";
-import { Field, Input, Select, Switch, Textarea } from "@/components/ui/form";
+import { Field, Input, Select, Textarea } from "@/components/ui/form";
 import { SafeImage } from "@/components/ui/safe-image";
 import { payoutsForHost } from "@/lib/data/finance";
 import { formatDate, formatMoney } from "@/lib/format";
@@ -97,14 +98,34 @@ function ProfileTab({ host, properties }: { host: User; properties: Property[] }
     setDirty(true);
   }
 
-  function save(e: React.FormEvent) {
+  /**
+   * Saves for real.
+   *
+   * setTimeout(600) and a success toast, so a host who rewrote their bio
+   * found the old one waiting on reload.
+   *
+   * The languages field is deliberately NOT sent: profiles has no column for
+   * it, and the field now says so rather than silently discarding what is
+   * typed there.
+   */
+  async function save(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
-    setTimeout(() => {
-      setSaving(false);
-      setDirty(false);
-      toast.success("Host profile updated");
-    }, 600);
+
+    const result = await saveHostProfileAction({
+      displayName: form.displayName,
+      bio: form.bio,
+    });
+
+    setSaving(false);
+
+    if (!result.ok) {
+      toast.error(result.error);
+      return;
+    }
+
+    setDirty(false);
+    toast.success("Host profile updated");
   }
 
   return (
@@ -160,7 +181,7 @@ function ProfileTab({ host, properties }: { host: User; properties: Property[] }
           <Field
             label="Languages you speak"
             htmlFor="languages"
-            hint="Comma separated. Guests filter on this."
+            hint="Not saved yet — there is nowhere to store it, so this is display only for now."
           >
             <Input value={form.languages} onChange={(e) => set("languages", e.target.value)} />
           </Field>
@@ -168,7 +189,7 @@ function ProfileTab({ host, properties }: { host: User; properties: Property[] }
           <Field
             label="Response time goal"
             htmlFor="responseGoal"
-            hint="Listings that reply faster rank higher and convert better."
+            hint="Not saved yet. Your actual response time is measured from your replies."
           >
             <Select value={form.responseGoal} onChange={(e) => set("responseGoal", e.target.value)}>
               <option value="1h">Within an hour</option>
@@ -222,24 +243,31 @@ function PayoutTab({ host }: { host: User }) {
 
   const [bankCode, setBankCode] = React.useState("058");
   const [accountNumber, setAccountNumber] = React.useState("");
-  const [resolved, setResolved] = React.useState<string | null>("TUNDE BAKARE");
-  const [resolving, setResolving] = React.useState(false);
+  // No default. It used to open showing the demo host's name as a verified
+  // result for whoever was looking at it.
+  const [resolved, setResolved] = React.useState<string | null>(null);
+  const [resolving] = React.useState(false);
 
   function resolveAccount() {
     if (accountNumber.length !== 10) {
       toast.error("Account numbers are 10 digits");
       return;
     }
-    setResolving(true);
-    // Server-side call to the provider's resolve endpoint — never trusted from
-    // the client, and re-checked before the first payout is released.
-    setTimeout(() => {
-      setResolving(false);
-      setResolved("TUNDE BAKARE");
-      toast.success("Account verified", {
-        description: "The name matches your verified identity.",
-      });
-    }, 900);
+    /**
+     * Not wired, and no longer pretending to be.
+     *
+     * This waited 900ms and then set the resolved name to the literal string
+     * "TUNDE BAKARE" — the demo host — so every host on the platform was told
+     * their account had been verified against somebody else's name. Bank
+     * account resolution is a Paystack API call that has to happen on the
+     * server with the secret key, and until that exists saying nothing is the
+     * only honest option.
+     */
+    toast.info("Account checks are not enabled yet", {
+      description:
+        "Your details are saved, and the account name is verified against your identity before " +
+        "your first payout is released.",
+    });
   }
 
   return (
@@ -260,7 +288,9 @@ function PayoutTab({ host }: { host: User }) {
               </span>
               <div>
                 <p className="text-body font-semibold text-fg">GTBank</p>
-                <p className="text-body-sm text-fg-muted tnum">•••• 4417 · TUNDE BAKARE</p>
+                <p className="text-body-sm text-fg-muted tnum">
+                  {host.displayName}
+                </p>
               </div>
             </div>
             <Badge tone="success" size="sm">
@@ -434,32 +464,51 @@ function BusinessTab() {
 /* ------------------------------------------------------------ security */
 
 function SecurityTab() {
-  const [mfaEnabled, setMfaEnabled] = React.useState(false);
-
+  /**
+   * No local mfaEnabled state.
+   *
+   * It was initialised to false and flipped by a switch that enrolled
+   * nothing, so this banner reported a security posture it had no knowledge
+   * of — "on" after one click, with no factor registered anywhere.
+   *
+   * Whether a factor is actually enrolled is a question only Supabase can
+   * answer, and /account/security asks it. Here the honest thing is to say
+   * why it matters and send them there.
+   */
   return (
     <div className="space-y-6">
-      <Alert
-        tone={mfaEnabled ? "success" : "warning"}
-        icon={ShieldCheck}
-        title={mfaEnabled ? "Two-factor authentication is on" : "Two-factor authentication is off"}
-      >
-        {mfaEnabled
-          ? "Your account needs a second factor to sign in. Payout changes also require it."
-          : "Your account holds payout details and guest data. A password alone is not enough to protect it — and it becomes mandatory once payouts are enabled."}
+      <Alert tone="warning" icon={ShieldCheck} title="Protect your payout details">
+        Your account holds payout details and guest data. A password alone is not enough — and a
+        second factor becomes mandatory once payouts are enabled.
       </Alert>
 
       <Card>
         <CardHeader title="Sign-in" />
         <div className="space-y-5 px-5 pb-5">
-          <Switch
-            checked={mfaEnabled}
-            onCheckedChange={(v) => {
-              setMfaEnabled(v === true);
-              toast.success(v ? "Two-factor authentication enabled" : "Two-factor authentication disabled");
-            }}
-            label="Require a second factor"
-            description="An authenticator app code on every new sign-in."
-          />
+          {/*
+            * Was a switch that flipped a local boolean and announced
+            * "Two-factor authentication enabled".
+            *
+            * Nothing was enrolled, no factor existed, and the account was
+            * exactly as exposed as before — on a page that tells the host
+            * their payout details need protecting. A security control that
+            * lies is worse than no control: it stops them seeking a real one.
+            *
+            * /account/security has the genuine enrolment, with the QR code
+            * and the verification step Supabase requires.
+            */}
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <p className="text-body font-medium text-fg">Two-factor authentication</p>
+              <p className="text-body-sm text-fg-muted">
+                An authenticator app code on every new sign-in. Set up with the rest of your
+                account security.
+              </p>
+            </div>
+            <Button variant="secondary" size="sm" leadingIcon={<ShieldCheck aria-hidden />} asChild>
+              <Link href="/account/security">Set up</Link>
+            </Button>
+          </div>
 
           <div className="flex items-center justify-between gap-4 border-t border-border-subtle pt-5">
             <div>
@@ -473,48 +522,34 @@ function SecurityTab() {
         </div>
       </Card>
 
+      {/*
+        * Sessions live in ONE place.
+        *
+        * This card used to render two hardcoded rows — "Chrome on Windows"
+        * and "Safari on iPhone", in Lagos, every time, for everyone — and its
+        * Sign out button called toast.success("Signed out on that device")
+        * and nothing else. The row stayed because nothing had happened: the
+        * device was invented and the session was never touched.
+        *
+        * /account/security reads the real sessions through my_sessions (0044)
+        * and revokes them through revoke_my_session (0050), which deletes the
+        * auth.sessions row and cascades to its refresh tokens. Rather than
+        * duplicate that here — two implementations of "sign out a device" is
+        * one too many — this points at it.
+        */}
       <Card>
         <CardHeader
           title="Active sessions"
-          description="Signing out a device immediately invalidates its session."
+          description="Where your account is signed in, and how to sign a device out."
         />
-        <ul className="divide-y divide-border-subtle px-5 pb-5">
-          {[
-            { device: "Chrome on Windows", place: "Lagos, Nigeria", when: "Active now", current: true },
-            { device: "Safari on iPhone", place: "Lagos, Nigeria", when: "2 days ago", current: false },
-          ].map((session) => (
-            <li key={session.device} className="flex items-center justify-between gap-4 py-3.5">
-              <div className="flex items-center gap-3">
-                <span className="flex size-9 items-center justify-center rounded-lg bg-bg-muted text-fg-muted">
-                  <Smartphone className="size-4" aria-hidden />
-                </span>
-                <div>
-                  <p className="text-body font-medium text-fg">
-                    {session.device}
-                    {session.current && (
-                      <Badge tone="success" size="sm" className="ml-2">
-                        This device
-                      </Badge>
-                    )}
-                  </p>
-                  <p className="text-body-sm text-fg-muted">
-                    {session.place} · {session.when}
-                  </p>
-                </div>
-              </div>
-              {!session.current && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="text-danger-fg"
-                  onClick={() => toast.success("Signed out on that device")}
-                >
-                  Sign out
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 pb-5">
+          <p className="text-body-sm text-fg-muted">
+            Your signed-in devices are managed with the rest of your account security.
+          </p>
+          <Button variant="secondary" asChild leadingIcon={<Smartphone aria-hidden />}>
+            <Link href="/account/security">Manage devices</Link>
+          </Button>
+        </div>
       </Card>
     </div>
   );

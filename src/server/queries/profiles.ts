@@ -3,6 +3,7 @@ import "server-only";
 import { cache } from "react";
 
 import { createClient } from "@/lib/supabase/server";
+import { avatarUrl } from "@/lib/storage";
 import type { User } from "@/lib/data/types";
 import type { CurrencyCode } from "@/lib/format";
 
@@ -31,6 +32,20 @@ import type { CurrencyCode } from "@/lib/format";
  * undefined — a component rendering `{user.email}` should show nothing, not
  * the string "undefined".
  */
+/**
+ * A display name split into given and family parts.
+ *
+ * First word is the given name, the rest is the family name — which is wrong
+ * for plenty of naming conventions, and is why these are only a FALLBACK for
+ * when the real columns are empty. Anyone can correct both on their profile,
+ * and what they type there wins.
+ */
+function splitName(displayName: string | null | undefined): { given: string; family: string } {
+  const parts = (displayName ?? "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return { given: "", family: "" };
+  return { given: parts[0]!, family: parts.slice(1).join(" ") };
+}
+
 function toPublicUser(row: any): User {
   return {
     id: row.id,
@@ -41,7 +56,8 @@ function toPublicUser(row: any): User {
     givenName: (row.display_name ?? "").trim().split(/\s+/)[0] ?? "",
     familyName: "",
     email: "",
-    avatarUrl: row.avatar_path ?? "",
+    // A PATH is stored, not a URL — see lib/storage.ts.
+    avatarUrl: avatarUrl(row.avatar_path),
     bio: row.bio ?? undefined,
     roles: ["guest"],
     accountStatus: "active",
@@ -132,13 +148,64 @@ export const getMyProfile = cache(async (): Promise<User | null> => {
   }
   if (!data) return null;
 
-  const roles = (claims?.claims?.app_roles ?? []) as string[];
+  /**
+   * The claim first, the TABLE second — the third place this was wrong.
+   *
+   * `claims.app_roles` is minted by a Supabase access-token hook that was
+   * never configured, so this array was empty for everyone, always. 0074
+   * fixed it in the database (app.roles) and the session helper fixed it for
+   * authorization, but this one feeds the UI — and an empty roles array here
+   * means every control gated on `isAdmin` renders DISABLED.
+   *
+   * It is why the admin-roles switches looked present and did nothing: not a
+   * broken handler, a viewer the page believed had no roles.
+   *
+   * Same guarantee as the other two: the lookup is keyed on the sub of a
+   * signature-verified token, so a caller still cannot choose their own.
+   */
+  let roles = (claims?.claims?.app_roles ?? []) as string[];
+
+  if (roles.length === 0) {
+    const { data: roleRows } = await supabase
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", userId)
+      .is("revoked_at", null);
+
+    roles = (roleRows ?? []).map((row) => row.role as string);
+  }
 
   return {
     ...toPublicUser(data),
-    givenName: data.given_name ?? "",
-    familyName: data.family_name ?? "",
+    /**
+     * Fall back to splitting the display name.
+     *
+     * These columns are null on a Google signup whose token carried only
+     * `name` / `full_name`, and this spread sits on top of toPublicUser —
+     * which already derives a given name — so `?? ""` actively OVERWROTE a
+     * usable value with an empty one. Checkout then asked a signed-in person
+     * to type in a name the platform already knew, under a heading saying
+     * these details go to the host.
+     *
+     * Derived rather than backfilled alone, because the next OAuth provider
+     * that omits them should not reintroduce the same blank form.
+     */
+    givenName: data.given_name || splitName(data.display_name).given,
+    familyName: data.family_name || splitName(data.display_name).family,
     email: (claims?.claims?.email as string) ?? "",
+    /**
+     * These two were never mapped, so every badge that reads them saw
+     * `undefined` and rendered "Pending" permanently.
+     *
+     * 0042 made the database side honest — it mirrors
+     * auth.users.email_confirmed_at onto the profile — but that fix was
+     * invisible while this function dropped the column on the way out. Worth
+     * remembering: a column being correct in Postgres and a screen being
+     * correct are two separate claims, and only the second one is what
+     * somebody actually sees.
+     */
+    emailVerifiedAt: data.email_verified_at ?? undefined,
+    phoneVerifiedAt: data.phone_verified_at ?? undefined,
     phone: data.phone_e164 ?? undefined,
     roles: roles.length ? roles : ["guest"],
     accountStatus: data.account_status ?? "active",

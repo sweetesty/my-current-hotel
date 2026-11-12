@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Eye, EyeOff, Mail, Shield, Wand2 } from "lucide-react";
+import { Eye, EyeOff, Mail, Wand2 } from "lucide-react";
 import { toast } from "sonner";
 import { z } from "zod";
 
@@ -19,18 +19,6 @@ const SignInSchema = z.object({
 });
 
 /**
- * The three seeded accounts, offered as one-click fills so reviewers can get in
- * fast. These are REAL Supabase users created by scripts/seed-users.mjs — the
- * email must match SEED_*_EMAIL in .env.local or the fill button logs in
- * nobody.
- */
-const DEMO_LOGINS = [
-  { key: "guest", label: "Guest", name: "Adaeze Nwosu", email: "guest@demo.mycurrenthotel.com" },
-  { key: "host", label: "Host", name: "Tunde Bakare", email: "host@demo.mycurrenthotel.com" },
-  { key: "admin", label: "Admin", name: "Emeka Okafor", email: "admin@demo.mycurrenthotel.com" },
-] as const;
-
-/**
  * Where to land when no ?next= was supplied. Highest privilege wins, because
  * someone with an admin role signing in from the front page almost always
  * wants the console.
@@ -41,18 +29,7 @@ function landingFor(roles: string[]): string {
   return "/trips";
 }
 
-export function SignInForm({
-  next,
-  /**
-   * Supplied by the page in development only. See src/app/sign-in/page.tsx —
-   * it is undefined in a production build, so the fill buttons degrade to
-   * email-only rather than shipping a live credential in the bundle.
-   */
-  demoPassword,
-}: {
-  next?: string;
-  demoPassword?: string;
-}) {
+export function SignInForm({ next }: { next?: string }) {
   const router = useRouter();
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
@@ -84,8 +61,23 @@ export function SignInForm({
 
     if (error || !data.session) {
       setLoading(false);
-      // Deliberately generic: never reveal whether an address has an account.
-      setFormError("That email and password don't match an account.");
+      /**
+       * Generic about the ACCOUNT, specific about the likely cause.
+       *
+       * Someone who signed up with Google has no password at all, so this
+       * attempt can never succeed — and "that email and password don't match
+       * an account" sends them round the reset-password loop, where setting a
+       * password on an OAuth identity is its own confusing detour.
+       *
+       * The hint is shown on EVERY failure, never conditionally. Checking
+       * whether this particular address uses Google and saying so would be
+       * more helpful and would also answer "does this person have an account
+       * here, and how do they sign in" to anyone who asks — which is the
+       * account enumeration the generic message exists to prevent.
+       */
+      setFormError(
+        "That email and password don't match an account. If you signed up with Google, use Continue with Google instead — those accounts have no password.",
+      );
       return;
     }
 
@@ -216,40 +208,19 @@ export function SignInForm({
         </Link>
       </Button>
 
-      {/* ------------------------------------------------------ demo logins */}
-      <div className="rounded-lg border border-dashed border-border bg-bg-subtle p-4">
-        <p className="mb-3 flex items-center gap-2 text-body-sm font-semibold text-fg">
-          <Shield className="size-4 text-fg-muted" aria-hidden />
-          Demo accounts
-        </p>
-        <p className="mb-3 text-body-sm text-fg-muted">
-          {demoPassword ? (
-            <>Real Supabase accounts created by <code className="rounded bg-bg-muted px-1 py-0.5 font-mono text-caption">npm run db:seed-users</code>. Clicking one fills both fields.</>
-          ) : (
-            <>Clicking one fills the email. The password is <code className="rounded bg-bg-muted px-1 py-0.5 font-mono text-caption">SEED_DEMO_PASSWORD</code> from <code className="rounded bg-bg-muted px-1 py-0.5 font-mono text-caption">.env.local</code> — never shipped to the browser.</>
-          )}
-        </p>
-        <div className="grid gap-2 sm:grid-cols-3">
-          {DEMO_LOGINS.map((d) => (
-            <button
-              key={d.key}
-              type="button"
-              onClick={() => {
-                setEmail(d.email);
-                // Filled in development, left blank in production — these are
-                // real accounts on a real project, not placeholders.
-                if (demoPassword) setPassword(demoPassword);
-                setErrors({});
-                setFormError(null);
-              }}
-              className="rounded-md border border-border bg-surface px-3 py-2 text-left transition-colors hover:border-border-strong hover:bg-bg-muted"
-            >
-              <span className="block text-body-sm font-semibold text-fg">{d.label}</span>
-              <span className="block truncate text-caption text-fg-muted">{d.name}</span>
-            </button>
-          ))}
-        </div>
-      </div>
+      {/*
+       * The "Demo accounts" panel that used to sit here is gone.
+       *
+       * It listed three real, email-confirmed Supabase accounts by address —
+       * one of them admin@demo, which holds admin_super. Printing that on a
+       * public page reduces "find the administrator" to "guess one password".
+       * It was also how somebody could click Guest, land in the seeded Adaeze
+       * Okonkwo account, and reasonably conclude another person's details had
+       * leaked into theirs.
+       *
+       * Removed outright rather than gated on NODE_ENV: a panel that must not
+       * reach production is safest when it does not exist.
+       */}
     </div>
   );
 }

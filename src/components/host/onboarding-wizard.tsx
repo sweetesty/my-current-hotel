@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { hostProfileFactsAction, loadListingDraftAction, saveListingDraftAction } from "@/server/actions/unit";
 
 import { DraftPhotoUploader } from "@/components/host/draft-photo-uploader";
+import { LocationPicker } from "@/components/host/location-picker";
 import { IdentityDocuments } from "@/components/host/document-uploader";
 import { Logo } from "@/components/layout/logo";
 import { Badge } from "@/components/ui/badge";
@@ -878,42 +879,36 @@ function LocationStep({ draft, patch, errors }: BodyProps) {
 
           {/* ------------------------------------------------- pin */}
           <div>
-            <p className="mb-2 text-body-sm font-medium text-fg">Confirm the pin</p>
-            <div className="relative aspect-[16/9] overflow-hidden rounded-lg border border-border bg-[#dfe7e2] dark:bg-[#16201c]">
-              <div
-                className="absolute inset-0 opacity-70"
-                style={{
-                  backgroundImage: `
-                    linear-gradient(to right, rgb(0 0 0 / .05) 1px, transparent 1px),
-                    linear-gradient(to bottom, rgb(0 0 0 / .05) 1px, transparent 1px)
-                  `,
-                  backgroundSize: "40px 40px, 40px 40px",
-                }}
-                aria-hidden
-              />
-              <span className="absolute left-1/2 top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full bg-brand ring-4 ring-surface" />
-              <p className="absolute bottom-3 left-3 rounded-full bg-surface/90 px-3 py-1.5 text-body-sm text-fg-muted tnum">
-                {v.lat?.toFixed(4)}, {v.lng?.toFixed(4)}
-              </p>
-            </div>
-            <div className="mt-3 grid gap-4 sm:grid-cols-2">
-              <Field label="Latitude" htmlFor="lat">
-                <Input
-                  type="number"
-                  step="0.0001"
-                  value={v.lat ?? ""}
-                  onChange={(e) => patch("location", { lat: Number(e.target.value) })}
-                />
-              </Field>
-              <Field label="Longitude" htmlFor="lng">
-                <Input
-                  type="number"
-                  step="0.0001"
-                  value={v.lng ?? ""}
-                  onChange={(e) => patch("location", { lng: Number(e.target.value) })}
-                />
-              </Field>
-            </div>
+            <p className="mb-2 text-body-sm font-medium text-fg">Put the pin on your door</p>
+            <LocationPicker
+              lat={v.lat ?? 6.4281}
+              lng={v.lng ?? 3.4219}
+              addressQuery={[v.addressLine1, v.city, v.state, v.postalCode]
+                .filter(Boolean)
+                .join(", ")}
+              onChange={(place) => {
+                /**
+                 * A geocode fills blank address fields, and only blank ones.
+                 *
+                 * Overwriting what the host typed would be worse than leaving
+                 * a gap: local addressing here often does not match Google's
+                 * idea of it, and the host's version is the one a driver will
+                 * be given.
+                 */
+                patch("location", {
+                  lat: place.lat,
+                  lng: place.lng,
+                  ...(place.address?.city && !v.city ? { city: place.address.city } : {}),
+                  ...(place.address?.state && !v.state ? { state: place.address.state } : {}),
+                  ...(place.address?.postalCode && !v.postalCode
+                    ? { postalCode: place.address.postalCode }
+                    : {}),
+                  ...(place.address?.line1 && !v.addressLine1
+                    ? { addressLine1: place.address.line1 }
+                    : {}),
+                });
+              }}
+            />
           </div>
 
           <Checkbox

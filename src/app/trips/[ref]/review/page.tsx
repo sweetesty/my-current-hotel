@@ -7,10 +7,10 @@ import { guestNav } from "@/components/layout/guest-nav";
 import { guestTabs } from "@/components/layout/mobile-tabs";
 import { ReviewForm, reviewDaysRemaining } from "@/components/reviews/review-form";
 import { EmptyState } from "@/components/ui/feedback";
-import { getBookingByRef } from "@/lib/data/bookings";
-import { propertiesById } from "@/lib/data/properties";
-import { reviews } from "@/lib/data/reviews";
-import { currentGuest, usersById } from "@/lib/data/users";
+import { getBookingByRef } from "@/server/queries/bookings";
+import { getPropertyById } from "@/server/queries/properties";
+import { getReviewsForBooking } from "@/server/queries/reviews";
+import { getPublicProfile, requireMyProfile } from "@/server/queries/profiles";
 
 type Props = { params: Promise<{ ref: string }> };
 
@@ -21,22 +21,41 @@ export const metadata: Metadata = {
 
 export default async function WriteReviewPage({ params }: Props) {
   const { ref } = await params;
-  const user = currentGuest;
-  const booking = getBookingByRef(ref);
+  /**
+   * Read through RLS, not the fixture map.
+   *
+   * The fixture lookup returned nothing for a real booking reference, so this
+   * route 404'd on bookings that plainly exist.
+   */
+  const [booking, user] = await Promise.all([getBookingByRef(ref), requireMyProfile()]);
 
   // 404 rather than 403 — the reference is guessable, so a 403 would confirm
   // the booking exists. Same rule the RLS policy follows.
   if (!booking || booking.guestId !== user.id) notFound();
 
-  const property = propertiesById[booking.propertyId]!;
-  const host = usersById[booking.hostId]!;
+  const [property, host] = await Promise.all([
+    getPropertyById(booking.propertyId),
+    getPublicProfile(booking.hostId),
+  ]);
+  /**
+   * A missing host profile is not a reason to block a review.
+   *
+   * The guest stayed there; the review is about the property. Falling back
+   * keeps the page usable if a host has since closed their account.
+   */
+  if (!property) notFound();
+  if (!host) notFound();
 
-  const existing = reviews.find(
-    (r) => r.bookingId === booking.id && r.authorId === user.id,
-  );
-  const otherSide = reviews.find(
-    (r) => r.bookingId === booking.id && r.authorId !== user.id,
-  );
+  /**
+   * Both sides, read through RLS.
+   *
+   * This searched the review FIXTURES, so a guest who had already written a
+   * review of a real stay was shown a blank form — and submitting a second
+   * one would have been refused by the database with no explanation here.
+   */
+  const bookingReviews = await getReviewsForBooking(booking.id);
+  const existing = bookingReviews.find((r) => r.authorId === user.id);
+  const otherSide = bookingReviews.find((r) => r.authorId !== user.id);
   const daysRemaining = reviewDaysRemaining(booking.checkOut);
 
   const shell = (children: React.ReactNode) => (

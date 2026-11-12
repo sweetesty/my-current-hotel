@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import type { Json } from "@/lib/supabase/types";
 import { createServiceClient } from "@/lib/supabase/server";
+import { settlePayment } from "@/server/payments/settle";
 import {
   verifyWebhookSignature,
   verifyTransaction,
@@ -165,22 +166,22 @@ async function handleChargeSuccess(event: PaystackWebhookEvent, db: ServiceDb) {
     throw new Error(`Amount mismatch on ${reference} — booking not confirmed`);
   }
 
-  // settle_booking_payment() is a SECURITY DEFINER RPC that, in one
-  // transaction: marks the payment succeeded, moves the booking to confirmed,
-  // writes the balanced ledger pair, and queues the notification outbox rows.
-  const { error: settleError } = await db.rpc("settle_booking_payment", {
-    p_payment_id: payment.id,
-    p_channel: verified.channel ?? undefined,
-    p_paid_at: verified.paidAt ?? undefined,
-    p_provider_fee_minor: verified.feesMinor ?? undefined,
-    p_authorization_code: verified.authorizationCode ?? undefined,
-    p_card_brand: verified.cardBrand ?? undefined,
-    p_card_last4: verified.cardLast4 ?? undefined,
-    p_card_bank: verified.cardBank ?? undefined,
-    p_card_country: verified.cardCountry ?? undefined,
+  // One SECURITY DEFINER RPC that, in a single transaction, marks the payment
+  // succeeded, moves the booking on, writes the balanced ledger entries and
+  // queues the notification outbox rows. settlePayment picks between the
+  // first-payment and the balance-after-a-date-change version.
+  const settled = await settlePayment(db, payment.id, {
+    channel: verified.channel,
+    paidAt: verified.paidAt,
+    feesMinor: verified.feesMinor,
+    authorizationCode: verified.authorizationCode,
+    cardBrand: verified.cardBrand,
+    cardLast4: verified.cardLast4,
+    cardBank: verified.cardBank,
+    cardCountry: verified.cardCountry,
   });
 
-  if (settleError) throw new Error(`settle_booking_payment: ${settleError.message}`);
+  if (!settled.ok) throw new Error(`settlement failed: ${settled.error}`);
 }
 
 async function handleChargeFailed(event: PaystackWebhookEvent, db: ServiceDb) {

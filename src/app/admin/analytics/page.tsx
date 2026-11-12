@@ -10,11 +10,10 @@ import { BookingsChart, RevenueChart } from "@/components/host/revenue-chart";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardHeader } from "@/components/ui/card";
 import { StatTile } from "@/components/ui/stat-tile";
-import { bookings } from "@/lib/data/bookings";
-import { platformSummary } from "@/lib/data/finance";
-import { properties, propertiesById, publishedProperties } from "@/lib/data/properties";
-import { reviews } from "@/lib/data/reviews";
-import { users, usersById } from "@/lib/data/users";
+import {
+  getAllBookings, getAllProperties, getAllUsers, getPlatformSummary, getReviewStats,
+} from "@/server/queries/admin";
+import { countryName } from "@/lib/countries";
 import { formatMoney, formatNumber, formatPercent, formatRating } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { requireMyProfile } from "@/server/queries/profiles";
@@ -26,9 +25,32 @@ const MONTHS = [
   "2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12",
 ];
 
+/**
+ * Every figure on this page now comes from the database.
+ *
+ * It imported the booking, property, review and user FIXTURES and computed
+ * its charts from them, under a subtitle reading "everything below is
+ * computed from booking rows — no figure here is hard-coded". It was true of
+ * the arithmetic and false of the data: an admin reading this saw a platform
+ * that does not exist.
+ */
 export default async function AdminAnalyticsPage() {
   const admin = await requireMyProfile();
-  const summary = platformSummary();
+
+  const [summary, bookings, allProperties, users, reviewStats] = await Promise.all([
+    getPlatformSummary(),
+    getAllBookings(1000),
+    getAllProperties(1000),
+    getAllUsers(1000),
+    getReviewStats(),
+  ]);
+
+  const publishedProperties = allProperties.filter((p) => p.status === "published");
+  const properties = allProperties;
+
+  // Lookups the JSX below does by id, rebuilt from the real rows.
+  const propertiesById = Object.fromEntries(allProperties.map((p) => [p.id, p]));
+  const usersById = Object.fromEntries(users.map((u) => [u.id, u]));
 
   const live = bookings.filter((b) =>
     ["confirmed", "in_stay", "completed", "no_show"].includes(b.status),
@@ -51,11 +73,13 @@ export default async function AdminAnalyticsPage() {
   const byCountry = Object.values(
     publishedProperties.reduce<Record<string, { country: string; listings: number; bookings: number; gmv: number }>>(
       (acc, p) => {
-        acc[p.country] ??= { country: p.country, listings: 0, bookings: 0, gmv: 0 };
-        acc[p.country].listings += 1;
+        // Real rows carry a country CODE; the fixtures carried a name.
+        const country = countryName(p.countryCode);
+        acc[country] ??= { country, listings: 0, bookings: 0, gmv: 0 };
+        acc[country].listings += 1;
         const forProperty = live.filter((b) => b.propertyId === p.id);
-        acc[p.country].bookings += forProperty.length;
-        acc[p.country].gmv += forProperty.reduce((s, b) => s + b.totalMinor, 0);
+        acc[country].bookings += forProperty.length;
+        acc[country].gmv += forProperty.reduce((s, b) => s + b.totalMinor, 0);
         return acc;
       },
       {},
@@ -86,10 +110,7 @@ export default async function AdminAnalyticsPage() {
       }, 0) / live.length
     : 0;
 
-  const published = reviews.filter((r) => r.status === "published");
-  const avgRating = published.length
-    ? published.reduce((s, r) => s + r.ratingOverall, 0) / published.length
-    : 0;
+  const avgRating = reviewStats.average;
 
   const instantShare = publishedProperties.length
     ? publishedProperties.filter((p) => p.bookingMode === "instant").length / publishedProperties.length
@@ -197,7 +218,7 @@ export default async function AdminAnalyticsPage() {
             value={avgRating ? formatRating(avgRating) : "—"}
             icon={Star}
             tone={avgRating >= 4.5 ? "success" : "neutral"}
-            sublabel={`${published.length} published reviews`}
+            sublabel={`${reviewStats.count} published reviews`}
           />
           <StatTile
             label="Instant book share"
@@ -319,7 +340,7 @@ export default async function AdminAnalyticsPage() {
                             {property.title}
                           </span>
                           <span className="block text-body-sm text-fg-muted">
-                            {property.city}, {property.country}
+                            {property.city}, {countryName(property.countryCode)}
                           </span>
                         </th>
                         <td className="px-5 py-3 text-right text-body-sm text-fg-muted tnum">

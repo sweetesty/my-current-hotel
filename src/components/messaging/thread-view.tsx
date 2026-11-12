@@ -2,16 +2,15 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Info, Paperclip, Send, ShieldAlert } from "lucide-react";
+import { Info, Send, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 
 import { BookingStatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SafeImage } from "@/components/ui/safe-image";
-import { bookingsById } from "@/lib/data/bookings";
-import { propertiesById } from "@/lib/data/properties";
+
 import type { Message, Thread } from "@/lib/data/types";
-import { usersById } from "@/lib/data/users";
+import type { ThreadContext } from "@/server/queries/thread-context";
 import { formatDate, formatDateRange, formatRelativeTime } from "@/lib/format";
 import { cn, initials } from "@/lib/utils";
 import { sendMessageAction } from "@/server/actions/message";
@@ -20,8 +19,16 @@ function dayKey(iso: string) {
   return iso.slice(0, 10);
 }
 
-function Bubble({ message, isMine }: { message: Message; isMine: boolean }) {
-  const sender = usersById[message.senderId];
+function Bubble({
+  message,
+  isMine,
+  context,
+}: {
+  message: Message;
+  isMine: boolean;
+  context: ThreadContext;
+}) {
+  const sender = context.people[message.senderId];
 
   if (message.isSystem) {
     return (
@@ -78,10 +85,13 @@ export function ThreadView({
   thread,
   currentUserId,
   basePath = "/messages",
+  context,
 }: {
   thread: Thread;
   currentUserId: string;
   basePath?: string;
+  /** Resolved on the server — see getThreadContext. */
+  context: ThreadContext;
 }) {
   const [draft, setDraft] = React.useState("");
   const [sending, setSending] = React.useState(false);
@@ -104,9 +114,9 @@ export function ThreadView({
     endRef.current?.scrollIntoView({ block: "end" });
   }, [messages]);
 
-  const other = usersById[thread.participantIds.find((id) => id !== currentUserId) ?? ""];
-  const property = thread.propertyId ? propertiesById[thread.propertyId] : undefined;
-  const booking = thread.bookingId ? bookingsById[thread.bookingId] : undefined;
+  const other = context.people[thread.participantIds.find((id) => id !== currentUserId) ?? ""];
+  const property = thread.propertyId ? context.properties[thread.propertyId] : undefined;
+  const booking = thread.bookingId ? context.bookings[thread.bookingId] : undefined;
   const preBooking = !booking || booking.status === "hold";
 
   async function send(e: React.FormEvent) {
@@ -187,7 +197,7 @@ export function ThreadView({
                       ? `${other.responseTimeMins} minutes`
                       : `${Math.round(other.responseTimeMins / 60)} hours`
                   }`
-                : `Active ${other?.lastActiveAt ? formatRelativeTime(other.lastActiveAt) : "recently"}`}
+                : "Usually replies within a few hours"}
             </p>
           </div>
         </div>
@@ -230,7 +240,7 @@ export function ThreadView({
             </p>
             <ul className="space-y-4">
               {items.map((m) => (
-                <Bubble key={m.id} message={m} isMine={m.senderId === currentUserId} />
+                <Bubble context={context} key={m.id} message={m} isMine={m.senderId === currentUserId} />
               ))}
             </ul>
           </section>
@@ -263,15 +273,22 @@ export function ThreadView({
             placeholder={`Message ${other?.givenName ?? ""}…`}
             className="min-h-11 flex-1 resize-y rounded-md border border-border bg-surface px-3 py-2.5 text-body text-fg placeholder:text-fg-subtle hover:border-border-strong focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
           />
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label="Attach a file"
-            onClick={() => toast.message("Attachments open once the storage bucket is connected.")}
-          >
-            <Paperclip aria-hidden />
-          </Button>
+          {/*
+            * The paperclip has been removed rather than left as a placeholder.
+            *
+            * It opened a toast saying attachments arrive "once the storage
+            * bucket is connected", which invited people to keep tapping a
+            * control that does nothing. There is no attachments table and no
+            * bucket — the feature is not half-built, it is unbuilt.
+            *
+            * It is also not a small feature to add here. Message bodies are
+            * redacted server-side (0028 revokes SELECT on `body` and exposes
+            * only `body_redacted`) to stop contact details moving off-platform
+            * before a booking is confirmed. An image attachment walks straight
+            * past that — a phone number in a photograph is not something a
+            * regex sees — so attachments need a deliberate decision about
+            * moderation before they ship, not a bucket.
+            */}
           <Button
             type="submit"
             size="icon"

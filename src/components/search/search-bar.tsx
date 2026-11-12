@@ -180,7 +180,7 @@ function HeroBar({
             </button>
           </Popover.Trigger>
           <Popover.Portal>
-            <Popover.Content align="center" sideOffset={12} collisionPadding={16} className={cn(popoverClass, "w-[min(92vw,680px)]")}>
+            <Popover.Content align="center" sideOffset={12} collisionPadding={16} style={{ maxHeight: "min(var(--radix-popover-content-available-height, 80vh), 80vh)" }} className={cn(popoverClass, "w-[min(92vw,680px)]")}>
               <DateRangeCalendar
                 value={dates}
                 onChange={(next) => {
@@ -297,7 +297,7 @@ function CompactBar({
           </button>
         </Popover.Trigger>
         <Popover.Portal>
-          <Popover.Content align="center" sideOffset={14} collisionPadding={16} className={cn(popoverClass, "w-[min(92vw,680px)]")}>
+          <Popover.Content align="center" sideOffset={14} collisionPadding={16} style={{ maxHeight: "min(var(--radix-popover-content-available-height, 80vh), 80vh)" }} className={cn(popoverClass, "w-[min(92vw,680px)]")}>
             <DateRangeCalendar
               value={dates}
               onChange={(next) => {

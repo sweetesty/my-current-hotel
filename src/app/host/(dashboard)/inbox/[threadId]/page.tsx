@@ -6,6 +6,7 @@ import { hostNav } from "@/components/layout/host-nav";
 import { hostTabs } from "@/components/layout/mobile-tabs";
 import { Inbox } from "@/components/messaging/inbox";
 import { getMyThreads, getMyUnreadThreadCount, getThreadById } from "@/server/queries/messaging";
+import { getThreadContext } from "@/server/queries/thread-context";
 import { requireMyProfile } from "@/server/queries/profiles";
 
 type Props = { params: Promise<{ threadId: string }> };
@@ -28,6 +29,10 @@ export default async function HostInboxThreadPage({ params }: Props) {
   if (!thread || !thread.participantIds.includes(host.id)) notFound();
 
   const threads = await getMyThreads();
+
+  // Who and what these threads are about — see getThreadContext.
+
+  const threadContext = await getThreadContext(threads);
   const unread = await getMyUnreadThreadCount(host.id);
 
   return (
@@ -43,8 +48,7 @@ export default async function HostInboxThreadPage({ params }: Props) {
           : "You're all caught up"
       }
     >
-      <Inbox
-        threads={threads}
+      <Inbox context={threadContext}         threads={threads}
         currentUserId={host.id}
         basePath="/host/inbox"
         initialThreadId={thread.id}

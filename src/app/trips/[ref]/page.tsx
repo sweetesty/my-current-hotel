@@ -15,43 +15,93 @@ import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Alert } from "@/components/ui/feedback";
 import { SafeImage } from "@/components/ui/safe-image";
-import { getBookingByRef } from "@/lib/data/bookings";
-import { propertiesById } from "@/lib/data/properties";
+import { CompletePayment } from "@/components/trips/complete-payment";
+import { bankTransferConfigured, getBankDetails } from "@/lib/bank-details";
+import { getPendingClaimForBooking } from "@/server/queries/transfers";
+import { ChangeStatus } from "@/components/trips/change-status";
+import { getChangeRequests } from "@/server/queries/change-requests";
+import { getBalanceDue } from "@/server/queries/balance";
+import { getBookingByRef } from "@/server/queries/bookings";
+import { getPropertyById } from "@/server/queries/properties";
 import { CANCELLATION_POLICIES } from "@/lib/data/taxonomy";
-import { currentGuest, usersById } from "@/lib/data/users";
-import { formatDate, formatDateRange, formatMoney, parseDate } from "@/lib/format";
+import { getPublicProfile, requireMyProfile } from "@/server/queries/profiles";
+import { formatDate, formatDateRange, formatMoney, formatTimeOfDay, parseDate } from "@/lib/format";
 import { freeCancellationUntil } from "@/lib/pricing";
 
 type Props = { params: Promise<{ ref: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { ref } = await params;
-  const booking = getBookingByRef(ref);
+  const booking = await getBookingByRef(ref);
   return {
     title: booking ? `Trip ${booking.ref}` : "Trip",
     robots: { index: false, follow: false },
   };
 }
 
-const TODAY = new Date(2026, 10, 2);
+/**
+ * Today, read when the page renders.
+ *
+ * This was a module-level `new Date(2026, 10, 2)`, so every "days until
+ * check-in" on the page counted from a fixed date and drifted further out of
+ * true with each passing day.
+ */
+function today() {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+}
 
 export default async function TripDetailPage({ params }: Props) {
   const { ref } = await params;
-  const booking = getBookingByRef(ref);
-  const user = currentGuest;
 
-  // A guest may only open their own booking. In production this is RLS; the
-  // 404 (rather than 403) is deliberate — it doesn't confirm the ref exists.
+  /**
+   * Both of these read through RLS now.
+   *
+   * The page previously called the FIXTURE getBookingByRef, so a real booking
+   * reference found nothing and the route 404'd — which is what
+   * /trips/MCH-VLY-XJ3S was, on a booking that genuinely exists.
+   *
+   * The ownership check below is kept even though RLS already enforces it.
+   * The policy is what makes it safe; this line is what makes it OBVIOUS, and
+   * it still matters for a host or admin who CAN read the row but should not
+   * see it on the guest's trip page.
+   */
+  const [booking, user] = await Promise.all([getBookingByRef(ref), requireMyProfile()]);
+
+  // 404 rather than 403, deliberately — it doesn't confirm the ref exists.
   if (!booking || booking.guestId !== user.id) notFound();
 
-  const property = propertiesById[booking.propertyId]!;
-  const unit = property.units.find((u) => u.id === booking.unitId)!;
-  const host = usersById[booking.hostId]!;
+  const [property, hostProfile] = await Promise.all([
+    getPropertyById(booking.propertyId),
+    getPublicProfile(booking.hostId),
+  ]);
+  if (!property) notFound();
+
+  /**
+   * A missing host profile must not cost the guest their trip page.
+   *
+   * It should not happen — bookings.host_id is NOT NULL — but a closed
+   * account or a mid-deletion row would otherwise 404 somebody out of the
+   * record of a stay they have paid for and are about to travel to. The
+   * fallback degrades the page to "your host"; everything that actually
+   * matters here (dates, address, reference, cancellation terms) is on the
+   * booking, not the profile.
+   */
+  const host = hostProfile ?? {
+    id: booking.hostId,
+    displayName: booking.hostGivenName ?? "Your host",
+    givenName: booking.hostGivenName ?? "your host",
+    avatarUrl: booking.hostAvatarUrl ?? "",
+    phone: undefined,
+    responseTimeMins: undefined,
+  };
+
+  const unit = property.units.find((u) => u.id === booking.unitId);
   const policy = CANCELLATION_POLICIES[booking.cancellationTier];
   const freeCancel = freeCancellationUntil(booking.cancellationTier, booking.checkIn);
 
   const daysToArrival = Math.ceil(
-    (parseDate(booking.checkIn).getTime() - TODAY.getTime()) / 86_400_000,
+    (parseDate(booking.checkIn).getTime() - today().getTime()) / 86_400_000,
   );
 
   /** Exact address and access codes unlock 48 hours before check-in. */
@@ -62,6 +112,83 @@ export default async function TripDetailPage({ params }: Props) {
   const isUpcoming = ["confirmed", "pending_host"].includes(booking.status);
   const isPast = ["completed", "no_show"].includes(booking.status);
   const isCancelled = booking.status.startsWith("cancelled");
+
+  /**
+   * Expired and declined had no branch at all.
+   *
+   * The page showed two bare badges — "Expired" and "Unpaid" — and then said
+   * nothing. A guest looking at that cannot tell whether they owe money,
+   * whether they were charged, whether the room is gone, or what to do next,
+   * and there was no route back to booking it.
+   *
+   * `expired` means the hold lapsed before payment. `declined` means the host
+   * said no. Neither involves a charge, which is exactly the thing somebody
+   * staring at an unpaid booking most wants confirmed.
+   */
+  const isExpired = booking.status === "expired";
+  const isDeclined = booking.status === "declined";
+
+  /**
+   * Did any money actually move?
+   *
+   * The totals card was headed "What you paid" unconditionally, so an expired
+   * booking that was never charged announced a ₦465,450 payment that does not
+   * exist. On a screen about somebody's money, that is the worst kind of
+   * wrong — confidently stated and completely false.
+   */
+  const wasCharged = ["succeeded", "partially_refunded", "refunded", "disputed"].includes(
+    booking.paymentStatus,
+  );
+
+  /**
+   * Still payable — the booking is alive and nothing has been taken.
+   *
+   * Without this the only route forward from an unpaid booking was to start a
+   * new one, which is worse than it sounds: the original hold still has the
+   * dates, so the guest would be competing with themselves for the same room,
+   * and could lose it entirely if the hold lapsed mid-rebooking.
+   *
+   * Everything except the payment already exists, so that is all this asks
+   * for.
+   */
+  const awaitingPayment =
+    // pending_host is deliberately absent: nothing is payable until the host
+    // accepts. See the note in /api/payments/initialize.
+    ["hold", "pending_payment", "confirmed"].includes(booking.status) &&
+    ["requires_payment", "processing", "failed"].includes(booking.paymentStatus);
+
+  /**
+   * What is still owed, which is NOT the total on a changed booking.
+   *
+   * A confirmed booking reaches this branch when a host accepted a costlier
+   * date change: the stay is confirmed and part-paid, and only the difference
+   * is outstanding. Showing the total here would quote the guest the whole
+   * stay a second time.
+   */
+  const balanceDueMinor = awaitingPayment
+    ? await getBalanceDue(booking.ref)
+    : 0;
+
+  const pendingTransferClaim = awaitingPayment
+    ? await getPendingClaimForBooking(booking.ref)
+    : false;
+
+  /**
+   * The most recent date-change request on this booking.
+   *
+   * The trip page said nothing about these at all — a guest asked, saw a
+   * toast, and then had no way to discover what happened. Shown whatever the
+   * outcome, because "declined" is just as much an answer somebody is waiting
+   * for as "accepted".
+   */
+  const changeRequests = await getChangeRequests();
+  const latestChange =
+    changeRequests.find((r) => r.bookingRef === booking.ref) ?? null;
+
+  /** Re-running the same search is the only useful action on a dead booking. */
+  const rebookHref = booking.propertySlug
+    ? `/rooms/${booking.propertySlug}?from=${booking.checkIn}&to=${booking.checkOut}&adults=${booking.adults}&children=${booking.children}&rooms=${booking.rooms}`
+    : "/search";
 
   return (
     <DashboardShell
@@ -75,7 +202,7 @@ export default async function TripDetailPage({ params }: Props) {
       actions={
         <>
           <Button variant="secondary" asChild leadingIcon={<MessageSquare aria-hidden />}>
-            <Link href={`/messages?booking=${booking.id}`}>Message {host.givenName}</Link>
+            <Link href={`/messages?booking=${booking.id}`}>{`Message ${host?.givenName ?? "your host"}`}</Link>
           </Button>
           <Button variant="secondary" asChild leadingIcon={<Receipt aria-hidden />}>
             <Link href={`/bookings/${booking.ref}/receipt`}>Receipt</Link>
@@ -107,6 +234,67 @@ export default async function TripDetailPage({ params }: Props) {
               {accessUnlocked
                 ? "Your exact address and access instructions are unlocked below."
                 : `Access details and the exact address unlock 48 hours before check-in — that's ${formatDate(booking.checkIn, "en-GB", "long")} minus two days.`}
+            </Alert>
+          )}
+
+          {latestChange && (
+            <ChangeStatus
+              request={latestChange}
+              currency={booking.currency}
+              balanceDueMinor={balanceDueMinor}
+            />
+          )}
+
+          {awaitingPayment && (
+            <div id="pay" className="scroll-mt-24">
+            <CompletePayment
+              bookingRef={booking.ref}
+              amountMinor={balanceDueMinor}
+              currency={booking.currency}
+              bankDetails={getBankDetails()}
+              transferAvailable={bankTransferConfigured()}
+              pendingClaim={pendingTransferClaim}
+            />
+            </div>
+          )}
+
+          {(isExpired || isDeclined) && (
+            <Alert
+              tone="warning"
+              icon={CalendarX2}
+              title={
+                isExpired
+                  ? "This booking expired before it was paid"
+                  : "The host could not take this booking"
+              }
+            >
+              <p>
+                {isExpired ? (
+                  <>
+                    Dates are held for a short time while payment is completed. This one
+                    wasn&apos;t paid before the hold ran out, so the room went back on sale.{" "}
+                    <strong>You were not charged</strong> — there is nothing to pay and nothing
+                    to refund.
+                  </>
+                ) : (
+                  <>
+                    {booking.hostGivenName ?? "The host"} declined this request.{" "}
+                    <strong>You were not charged.</strong>
+                    {booking.cancellationReason ? ` Reason given: ${booking.cancellationReason}` : ""}
+                  </>
+                )}
+              </p>
+              {/*
+                * An expired booking cannot be revived — the hold is gone and
+                * the dates may well have been taken since. The honest action
+                * is a fresh booking at the same listing with the same dates
+                * carried over, not a "Pay now" button that would fail.
+                */}
+              <div className="mt-3">
+                <Button size="sm" asChild>
+                  <Link href={rebookHref}>Check these dates again</Link>
+                </Button>
+              </div>
             </Alert>
           )}
 
@@ -150,7 +338,7 @@ export default async function TripDetailPage({ params }: Props) {
                     ? `${property.addressLine1}, ${property.city}, ${property.country}`
                     : `${property.neighbourhood ?? property.city}, ${property.country}`}
                 </p>
-                <p className="mt-2 text-body-sm text-fg-muted">{unit.name}</p>
+                <p className="mt-2 text-body-sm text-fg-muted">{unit?.name ?? booking.unitName ?? "Room"}</p>
                 {!accessUnlocked && (
                   <p className="mt-2 flex items-center gap-1.5 text-body-sm text-fg-subtle">
                     <Lock className="size-3.5" aria-hidden />
@@ -166,14 +354,14 @@ export default async function TripDetailPage({ params }: Props) {
                 <dd className="mt-1 text-body font-semibold text-fg">
                   {formatDate(booking.checkIn, "en-GB", "long")}
                 </dd>
-                <dd className="text-body-sm text-fg-muted">From {property.checkInFrom}</dd>
+                <dd className="text-body-sm text-fg-muted">From {formatTimeOfDay(property.checkInFrom)}</dd>
               </div>
               <div className="bg-surface p-4">
                 <dt className="text-overline text-fg-subtle">Check-out</dt>
                 <dd className="mt-1 text-body font-semibold text-fg">
                   {formatDate(booking.checkOut, "en-GB", "long")}
                 </dd>
-                <dd className="text-body-sm text-fg-muted">By {property.checkOutBy}</dd>
+                <dd className="text-body-sm text-fg-muted">By {formatTimeOfDay(property.checkOutBy)}</dd>
               </div>
               <div className="bg-surface p-4">
                 <dt className="text-overline text-fg-subtle">Guests</dt>
@@ -188,7 +376,17 @@ export default async function TripDetailPage({ params }: Props) {
             </dl>
           </Card>
 
-          {/* ------------------------------------------------ access details */}
+          {/* ------------------------------------------------ access details
+            *
+            * Only for a booking that is actually going to happen.
+            *
+            * This card rendered whatever the status, so an EXPIRED booking —
+            * never paid, room already resold — told the guest "Access details
+            * unlock 19 days from now", as though they had a stay to turn up
+            * to. The countdown was computed correctly; it just had no
+            * business being shown.
+            */}
+          {!isExpired && !isDeclined && !isCancelled && (
           <Card>
             <CardHeader
               title="Getting in"
@@ -269,6 +467,7 @@ export default async function TripDetailPage({ params }: Props) {
               )}
             </div>
           </Card>
+          )}
 
           {/* ---------------------------------------------------- what to do */}
           {booking.specialRequests && (
@@ -288,7 +487,7 @@ export default async function TripDetailPage({ params }: Props) {
             <CardHeader title="House rules" />
             <ul className="space-y-2.5 px-5 pb-5 text-body text-fg">
               <li>
-                Check-in from {property.checkInFrom}, check-out by {property.checkOutBy}
+                Check-in from {formatTimeOfDay(property.checkInFrom)}, check-out by {formatTimeOfDay(property.checkOutBy)}
               </li>
               <li>Maximum {property.maxOccupancy} guests</li>
               <li>{property.houseRules.pets ? "Pets allowed" : "No pets"}</li>
@@ -306,7 +505,20 @@ export default async function TripDetailPage({ params }: Props) {
         {/* ---------------------------------------------------------- aside */}
         <aside className="space-y-5">
           <Card>
-            <CardHeader title="What you paid" />
+            {/*
+              * The heading follows the PAYMENT status, not the existence of a
+              * total. "What you paid" over an expired, never-charged booking
+              * announced a payment that never happened.
+              */}
+            <CardHeader
+              title={
+                wasCharged
+                  ? "What you paid"
+                  : isExpired || isDeclined || isCancelled
+                    ? "What this would have cost"
+                    : "What you will pay"
+              }
+            />
             <div className="px-5 pb-5">
               <PriceBreakdown breakdown={booking.breakdown} />
             </div>
@@ -392,8 +604,11 @@ export default async function TripDetailPage({ params }: Props) {
             </div>
           </Alert>
 
-          <Button variant="ghost" block asChild leadingIcon={<Download aria-hidden />}>
-            <Link href={`/bookings/${booking.ref}/receipt`}>Download receipt</Link>
+          {/* Labelled for what it does. It said "Download receipt" and only
+              navigated — the receipt page now carries a real print/save
+              button. */}
+          <Button variant="ghost" block asChild leadingIcon={<Receipt aria-hidden />}>
+            <Link href={`/bookings/${booking.ref}/receipt`}>View receipt</Link>
           </Button>
         </aside>
       </div>

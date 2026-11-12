@@ -19,6 +19,18 @@ export function hostNav(hostId: string): NavGroup[] {
         { href: "/host", label: "Overview", icon: "LayoutDashboard", exact: true },
         { href: "/host/calendar", label: "Calendar", icon: "CalendarDays" },
         { href: "/host/reservations", label: "Reservations", icon: "Users", badge: pendingRequests },
+        {
+          /**
+           * Date changes a guest is waiting on.
+           *
+           * No badge yet: the count needs a query and this module is still a
+           * synchronous function over fixture imports. A wrong number beside a
+           * queue is worse than none — it either hides work or invents it.
+           */
+          href: "/host/changes",
+          label: "Date changes",
+          icon: "CalendarSync",
+        },
         { href: "/host/inbox", label: "Messages", icon: "MessageSquare", badge: unread },
       ],
     },

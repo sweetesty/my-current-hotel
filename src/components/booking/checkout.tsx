@@ -10,6 +10,7 @@ import {
 import { toast } from "sonner";
 
 import { HoldTimer } from "./hold-timer";
+import { TransferPayment } from "./transfer-payment";
 import { PriceBreakdown } from "@/components/property/price-breakdown";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -26,6 +27,8 @@ import {
   createQuoteAction,
   initializePaymentAction,
 } from "@/server/actions/booking";
+import { bankTransferConfigured, getBankDetails } from "@/lib/bank-details";
+import { payWithInline } from "@/lib/paystack-inline";
 import { cn } from "@/lib/utils";
 
 /**
@@ -33,34 +36,36 @@ import { cn } from "@/lib/utils";
  * abstracted so Flutterwave or an additional PSP can be added without touching
  * this component.
  */
+/**
+ * Two ways to pay, and they work very differently.
+ *
+ * `paystack` is one choice, not four. Card, USSD and mobile money were listed
+ * as separate options here, but all three are Paystack channels chosen on
+ * Paystack's own hosted page — offering them up front asked the guest to
+ * decide something twice, and the second screen was the one that counted.
+ *
+ * `bank_transfer` is a different thing entirely: the guest moves the money
+ * themselves and uploads proof, and an admin matches it to the bank statement
+ * before the booking is confirmed. Nothing about it is instant, and the copy
+ * says so rather than implying otherwise — the old "Confirms in seconds" was
+ * describing a Paystack virtual account that was never wired up.
+ */
 const PAYMENT_METHODS = [
   {
-    key: "card",
-    label: "Debit or credit card",
-    description: "Verve, Mastercard and Visa. Secured by 3-D Secure.",
+    key: "paystack",
+    label: "Pay with Paystack",
+    description: "Card, bank, USSD or mobile money. Confirms instantly.",
     Icon: CreditCard,
   },
   {
     key: "bank_transfer",
     label: "Bank transfer",
-    description: "We generate a one-time account number. Confirms in seconds.",
+    description: "Transfer from your bank, then upload the receipt. We confirm once it lands.",
     Icon: Banknote,
-  },
-  {
-    key: "ussd",
-    label: "USSD",
-    description: "Pay from your phone with a bank short code. No internet needed.",
-    Icon: Hash,
-  },
-  {
-    key: "mobile_money",
-    label: "Mobile money",
-    description: "For guests paying from Ghana or Kenya.",
-    Icon: Smartphone,
   },
 ] as const;
 
-type Step = "details" | "payment" | "processing";
+type Step = "details" | "payment" | "processing" | "transfer";
 
 export function Checkout({
   property,
@@ -95,7 +100,7 @@ export function Checkout({
 }) {
   const router = useRouter();
   const [step, setStep] = React.useState<Step>("details");
-  const [method, setMethod] = React.useState<string>("card");
+  const [method, setMethod] = React.useState<string>("paystack");
   const [expired, setExpired] = React.useState(false);
   const [errors, setErrors] = React.useState<Record<string, string>>({});
 
@@ -109,6 +114,26 @@ export function Checkout({
     agreed: false,
     travellingForWork: false,
   });
+
+  /**
+   * The booking reference, once a hold exists.
+   *
+   * Needed by the transfer step: the receipt is attached to a real booking,
+   * so the hold has to be created before the guest can upload anything.
+   */
+  const [bookingRef, setBookingRef] = React.useState<string | null>(null);
+
+  /**
+   * Where transfers go, and whether to offer them at all.
+   *
+   * An unconfigured account hides the option rather than showing a
+   * placeholder: a guest who picks transfer, follows the instructions and
+   * sends money nowhere is far worse off than one who only saw Paystack.
+   */
+  const bankDetails = getBankDetails();
+  const methods = PAYMENT_METHODS.filter(
+    (m) => m.key !== "bank_transfer" || bankTransferConfigured(),
+  );
 
   /** The server-issued quote. Null until the guest reaches the payment step. */
   const [quoteId, setQuoteId] = React.useState<string | null>(null);
@@ -232,11 +257,27 @@ export function Checkout({
       quoteId,
       guestMessage: form.travellingForWork ? "Travelling for work." : undefined,
       specialRequests: form.requests.trim() || undefined,
+      // The host needs a way to reach whoever is arriving.
+      guestPhone: form.phone.trim() || undefined,
     });
 
     if (!hold.ok) {
       setStep("payment");
       toast.error("We could not complete your booking", { description: hold.error });
+      return;
+    }
+
+    /**
+     * Bank transfer stops here, with a real booking and no payment.
+     *
+     * The hold is what protects the dates while the guest goes to their
+     * banking app, and expire_stale_holds releases them if they never come
+     * back. Paystack is not called at all — there is no transaction for it to
+     * initialise.
+     */
+    if (method === "bank_transfer") {
+      setBookingRef(hold.bookingRef);
+      setStep("transfer");
       return;
     }
 
@@ -258,9 +299,48 @@ export function Checkout({
       return;
     }
 
-    // Leaves the SPA for Paystack's hosted page. Not router.push: it is a
-    // different origin.
-    window.location.href = payment.authorizationUrl;
+    /**
+     * Paystack opens as a modal over this page.
+     *
+     * The guest keeps our header, our colours and the booking summary beside
+     * them. It also removes the callback redirect entirely — a missing
+     * /processing route is what previously left a paying guest on a 404 — and
+     * it behaves identically on a dev machine and in production, with no
+     * public URL involved.
+     *
+     * It RESUMES the transaction the server priced. Nothing about the amount
+     * comes from here.
+     */
+    const outcome = await payWithInline(payment.accessCode).catch((err) => ({
+      kind: "error" as const,
+      message: err instanceof Error ? err.message : "Paystack could not be opened",
+    }));
+
+    if (outcome.kind === "cancelled") {
+      setStep("payment");
+      toast.message("Payment cancelled", {
+        description: "Your dates are still held — you can try again.",
+      });
+      return;
+    }
+
+    if (outcome.kind === "error") {
+      setStep("payment");
+      toast.error("That payment did not go through", {
+        description: `${outcome.message} Your dates are still held.`,
+      });
+      return;
+    }
+
+    /**
+     * `success` means the guest finished at Paystack — NOT that the booking
+     * is confirmed.
+     *
+     * A browser callback is a hint, never proof: it is client-side and
+     * therefore forgeable. The processing page asks our own server, which
+     * asks Paystack with our secret key, and settles only on that answer.
+     */
+    router.push(`/bookings/${hold.bookingRef}/processing`);
   }
 
   const guestLabel = `${adults} adult${adults === 1 ? "" : "s"}${childrenCount ? `, ${childrenCount} child${childrenCount === 1 ? "" : "ren"}` : ""}`;
@@ -460,7 +540,7 @@ export function Checkout({
                   </p>
 
                   <RadioGroup value={method} onValueChange={setMethod}>
-                    {PAYMENT_METHODS.map((m) => (
+                    {methods.map((m) => (
                       <RadioCard
                         key={m.key}
                         value={m.key}
@@ -539,13 +619,29 @@ export function Checkout({
             <Card>
               <div className="flex flex-col items-center gap-4 px-6 py-16 text-center">
                 <span className="size-10 animate-spin rounded-full border-2 border-border border-t-brand" aria-hidden />
-                <h2 className="text-h2">Confirming with your bank</h2>
+                <h2 className="text-h2">Holding your dates</h2>
                 <p className="max-w-md text-body text-fg-muted">
                   Don&apos;t close this page. We confirm your booking only once the payment is
                   verified on our side — never from the browser.
                 </p>
               </div>
             </Card>
+          )}
+
+          {/*
+            * Bank transfer: the booking exists, nothing has been paid.
+            *
+            * Reached only after the hold succeeds, so there is a real booking
+            * reference for the guest to put in the transfer narration and for
+            * the receipt to be attached to.
+            */}
+          {step === "transfer" && bookingRef && (
+            <TransferPayment
+              bookingRef={bookingRef}
+              amountMinor={breakdown.totalMinor}
+              currency={breakdown.currency}
+              bankDetails={bankDetails}
+            />
           )}
         </div>
 

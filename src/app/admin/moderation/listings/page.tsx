@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { BedDouble, CheckCircle2, Clock, FileSearch, MapPin, Users } from "lucide-react";
 
+import { ModerationDecision } from "@/components/admin/moderation-decision";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { adminNav } from "@/components/layout/admin-nav";
 import { adminTabs } from "@/components/layout/mobile-tabs";
@@ -233,11 +234,19 @@ export default async function ListingModerationPage({ searchParams }: Props) {
                           <Link href={`/admin/moderation/listings/${property.id}`}>Open full review</Link>
                         </Button>
                         {property.status === "pending_review" && (
-                          <>
-                            <Button size="sm" variant="secondary">Approve &amp; publish</Button>
-                            <Button size="sm" variant="secondary">Request changes</Button>
-                            <Button size="sm" variant="ghost" className="text-danger-fg">Reject</Button>
-                          </>
+                          /*
+                           * The same three decisions as the full review page,
+                           * and the same component behind them.
+                           *
+                           * These were three more buttons with no handler. A
+                           * moderator clearing a queue works from this list,
+                           * so leaving the action only on the detail page
+                           * would still be a dead end at the point of use.
+                           */
+                          <ModerationDecision
+                            propertyId={property.id}
+                            status={property.status}
+                          />
                         )}
                       </div>
                     </div>

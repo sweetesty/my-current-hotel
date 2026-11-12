@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { AccountNotifications } from "@/components/account/account-notifications";
+import { getMyNotificationPrefs } from "@/server/queries/notifications";
 import { requireMyProfile } from "@/server/queries/profiles";
 
 export const metadata: Metadata = {
@@ -16,7 +17,7 @@ export const metadata: Metadata = {
  * email and preferences regardless of who they actually were.
  */
 export default async function Page() {
-  const user = await requireMyProfile();
+  const [user, stored] = await Promise.all([requireMyProfile(), getMyNotificationPrefs()]);
 
-  return <AccountNotifications user={user} />;
+  return <AccountNotifications user={user} stored={stored} />;
 }

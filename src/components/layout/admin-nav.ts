@@ -50,6 +50,30 @@ export function adminNav(): NavGroup[] {
         },
         { href: "/admin/finance", label: "Payments", icon: "Banknote", exact: true, badge: heldPayouts },
         {
+          /**
+           * Bank transfers waiting on a person.
+           *
+           * No badge count here yet: it would need a query, and this module is
+           * still a synchronous function built from fixture imports. A wrong
+           * number beside a review queue is worse than none — it either hides
+           * work or invents it.
+           */
+          href: "/admin/finance/transfers",
+          label: "Bank transfers",
+          icon: "Receipt",
+        },
+        {
+          /**
+           * Charges the provider confirms that we never settled.
+           *
+           * Normally empty, and worth a permanent place anyway: the one time
+           * it was not, the detection mechanism was the guest.
+           */
+          href: "/admin/finance/reconcile",
+          label: "Reconciliation",
+          icon: "ShieldCheck",
+        },
+        {
           href: "/admin/finance/disputes",
           label: "Disputes",
           icon: "AlertTriangle",

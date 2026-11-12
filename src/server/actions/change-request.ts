@@ -6,6 +6,7 @@ import { z } from "zod";
 import { getSession } from "@/lib/auth/session";
 import { rateLimit } from "@/lib/rate-limit";
 import { createClient } from "@/lib/supabase/server";
+import { dispatchNotificationsNow } from "@/server/notifications/dispatch-now";
 
 /**
  * Asking to move a booking, and the host answering.

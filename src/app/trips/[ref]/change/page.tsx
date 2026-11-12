@@ -10,9 +10,9 @@ import { ChangeRequestForm } from "@/components/trips/change-request";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Alert } from "@/components/ui/feedback";
-import { getBookingByRef } from "@/lib/data/bookings";
-import { propertiesById } from "@/lib/data/properties";
-import { currentGuest, usersById } from "@/lib/data/users";
+import { getBookingByRef } from "@/server/queries/bookings";
+import { getPropertyById } from "@/server/queries/properties";
+import { getPublicProfile, requireMyProfile } from "@/server/queries/profiles";
 import { formatDate, formatMoney } from "@/lib/format";
 
 type Props = { params: Promise<{ ref: string }> };
@@ -36,13 +36,21 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
  */
 export default async function TripChangePage({ params }: Props) {
   const { ref } = await params;
-  const booking = getBookingByRef(ref);
-  const user = currentGuest;
+  /**
+   * Read through RLS, not the fixture map.
+   *
+   * The fixture lookup returned nothing for a real booking reference, so this
+   * route 404'd on bookings that plainly exist.
+   */
+  const [booking, user] = await Promise.all([getBookingByRef(ref), requireMyProfile()]);
 
   if (!booking || booking.guestId !== user.id) notFound();
 
-  const property = propertiesById[booking.propertyId];
-  const host = usersById[booking.hostId];
+  const [property, host] = await Promise.all([
+    getPropertyById(booking.propertyId),
+    getPublicProfile(booking.hostId),
+  ]);
+  if (!property) notFound();
   const unit = property?.units.find((u) => u.id === booking.unitId);
 
   const changeable = booking.status === "confirmed" || booking.status === "pending_host";

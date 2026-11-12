@@ -187,6 +187,80 @@
   --color-danger-fg: var(--danger-fg);
 }
 
+/* ============================================================================
+   .force-light — a container that is always light, whatever the theme
+   ============================================================================
+
+   For documents that must not follow the viewer's theme: the receipt, which
+   gets printed and saved as a PDF.
+
+   WHY THIS REDEFINES --color-* AND NOT --bg / --fg
+   ------------------------------------------------
+   The obvious version — re-declaring --bg, --surface, --fg on the container —
+   looks right and does nothing at all. The @theme inline block above emits
+
+       :root { --color-bg: var(--bg); --color-surface: var(--surface); ... }
+
+   and a custom property whose value contains var() is resolved against the
+   element it is DECLARED on. So --color-bg is computed once, at :root,
+   against whatever --bg is there, and descendants inherit that finished
+   colour. Changing --bg lower down has nothing left to affect.
+
+   The utilities emit var(--color-bg), so those are the names to override.
+   Literals rather than var(--neutral-0), because a var() here would be
+   resolved on this element and would work — but the next person to read it
+   would have to re-derive that whole argument to be sure.
+   ========================================================================== */
+.force-light {
+  --color-bg: #ffffff;
+  --color-bg-subtle: #f7f8f7;
+  --color-bg-muted: #eef0ef;
+
+  --color-surface: #ffffff;
+  --color-surface-raised: #ffffff;
+  --color-surface-overlay: #ffffff;
+  --color-surface-inverse: #1b2220;
+
+  --color-border: #e2e6e4;
+  --color-border-subtle: #eef0ef;
+  --color-border-strong: #ccd2cf;
+
+  --color-fg: #1b2220;
+  --color-fg-muted: #5d6865;
+  --color-fg-subtle: #7c8783;
+  --color-fg-inverse: #ffffff;
+
+  --color-brand: #1f5e4b;
+  --color-brand-hover: #1a4d3e;
+  --color-brand-active: #163e33;
+  --color-brand-fg: #ffffff;
+  --color-brand-subtle: #eef6f2;
+  --color-brand-subtle-fg: #1a4d3e;
+
+  --color-accent: #e8a33d;
+  --color-accent-fg: #0c0f0e;
+  --color-accent-subtle: #fdf7ec;
+  --color-accent-subtle-fg: #7f5013;
+
+  --color-success: #2e7d52;
+  --color-success-bg: #eaf5ef;
+  --color-success-fg: #1d5436;
+
+  --color-warning: #b8720e;
+  --color-warning-bg: #fdf3e3;
+  --color-warning-fg: #7f4e08;
+
+  --color-danger: #b3261e;
+  --color-danger-bg: #fdeeed;
+  --color-danger-fg: #8a1c16;
+
+  --color-info: #2b5c8a;
+  --color-info-bg: #eaf2f9;
+  --color-info-fg: #1e4164;
+
+  color-scheme: light;
+}
+
 .dark {
   --bg: #0c100e;
   --bg-subtle: #121815;
@@ -626,4 +700,140 @@
     scroll-behavior: auto !important;
   }
   .skeleton::after { display: none; }
+}
+
+/* ============================================================================
+   Print
+   ---------------------------------------------------------------------------
+   Paper is white. Always.
+
+   `.force-light` on the receipt container fixes it on screen, but printing has
+   its own trap: `prefers-color-scheme: dark` still matches while the print
+   dialogue is open, so a dark-themed viewer got a print preview of white text
+   on near-black — a full-page ink dump, and a PDF nobody wants in their
+   records.
+
+   SPECIFICITY, not source order, is what decides this. The first version of
+   this block targeted `:root` and lost anyway:
+
+     @media (prefers-color-scheme: dark) { html:not(.light):not(.dark) }  (0,2,1)
+     @media print                        { :root }                        (0,1,0)
+
+   Being later in the file buys nothing against a more specific selector, so
+   every token here is `!important` — which custom properties do honour. The
+   selector list also names each way a theme can be set, so an explicit
+   `html.dark` is covered as well as the system default.
+
+   Declared last so it wins, and scoped to :root so it applies no matter which
+   element the document happens to hang from.
+   ========================================================================== */
+@media print {
+  :root,
+  html,
+  html.dark,
+  html:not(.light):not(.dark),
+  .force-light {
+    --bg: #ffffff !important;
+    --bg-subtle: #ffffff !important;
+    --bg-muted: #f4f6f5 !important;
+    --surface: #ffffff !important;
+    --surface-raised: #ffffff !important;
+    --surface-overlay: #ffffff !important;
+
+    --fg: #11150f !important;
+    --fg-muted: #3f4a43 !important;
+    --fg-subtle: #5c675f !important;
+
+    --border: #d3dad6 !important;
+    --border-subtle: #e6eae8 !important;
+    --border-strong: #b9c2bd !important;
+
+    --brand: #1f5e4b !important;
+    --brand-subtle: #eef6f2 !important;
+    --brand-subtle-fg: #1a4d3e !important;
+
+    color-scheme: light !important;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #11150f !important;
+  }
+
+  /* Browsers drop backgrounds when printing unless asked not to. */
+  * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+
+
+/* ============================================================================
+   Receipt — one page
+   ---------------------------------------------------------------------------
+   A receipt that prints across two sheets, with the footer orphaned on page
+   two, is not a document anybody files.
+
+   `break-inside: avoid` alone could not fix it: the article was genuinely
+   taller than a page, so there was nothing for the browser to avoid breaking
+   INTO. The content has to be smaller, which means type and rhythm, not just
+   padding.
+
+   Reducing the root font size is what does the work — every rem-based
+   dimension in the document follows it, so the whole thing scales down
+   proportionally and reflows properly. A `transform: scale()` would look
+   similar on screen and print at the original size.
+   ========================================================================== */
+@media print {
+  @page {
+    margin: 10mm;
+  }
+
+  /* 10pt against a 16px default: roughly a 20% reduction, which is the margin
+     the document was over by. Still comfortably legible on paper. */
+  .receipt-document {
+    font-size: 10pt;
+    padding: 0 !important;
+  }
+
+  .receipt-document article {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  /* The page's own margin replaces the card's horizontal padding. */
+  .receipt-document header,
+  .receipt-document footer,
+  .receipt-document > article > div {
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+  }
+
+  .receipt-document header,
+  .receipt-document footer {
+    padding-top: 0.6rem !important;
+    padding-bottom: 0.6rem !important;
+  }
+
+  .receipt-document > article > div {
+    padding-top: 0.5rem !important;
+    padding-bottom: 0 !important;
+  }
+
+  .receipt-document section {
+    padding-top: 0.6rem !important;
+    padding-bottom: 0.6rem !important;
+  }
+
+  /* The three date boxes keep their borders but lose the generous inset. */
+  .receipt-document dl > div {
+    padding: 0.4rem 0.6rem !important;
+  }
+
+  /* The total block is a highlight on screen; on paper the rule above it and
+     the weight of the figure are enough. */
+  .receipt-document section > div:last-of-type {
+    padding: 0.5rem 0 !important;
+  }
 }

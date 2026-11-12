@@ -8,9 +8,10 @@ import { guestTabs } from "@/components/layout/mobile-tabs";
 import { NewMessageForm } from "@/components/messaging/new-message";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/feedback";
-import { bookingsForGuest } from "@/lib/data/bookings";
-import { getProperty, propertiesById } from "@/lib/data/properties";
-import { currentGuest, usersById } from "@/lib/data/users";
+import { getGuestBadges } from "@/server/queries/badges";
+import { getMyTrips } from "@/server/queries/bookings";
+import { getPropertyById } from "@/server/queries/properties";
+import { getPublicProfile, requireMyProfile } from "@/server/queries/profiles";
 
 export const metadata: Metadata = {
   title: "New message",
@@ -29,38 +30,55 @@ type Props = { searchParams: Promise<{ property?: string; host?: string }> };
  */
 export default async function NewMessagePage({ searchParams }: Props) {
   const { property: propertyId, host: hostId } = await searchParams;
-  const user = currentGuest;
 
-  // Hosts reachable because of an existing booking.
-  const fromBookings = bookingsForGuest(user.id)
-    .map((b) => ({ booking: b, property: propertiesById[b.propertyId], host: usersById[b.hostId] }))
-    .filter((x) => x.property && x.host);
+  const user = await requireMyProfile();
 
-  // Deduplicate: one entry per host, keeping the most recent booking.
+  /**
+   * Hosts this guest has a reason to contact, from their REAL bookings.
+   *
+   * This read `bookingsForGuest(currentGuest.id)` and resolved hosts and
+   * listings through the fixture maps, so the recipient list was one
+   * hardcoded person's — and on a real account it was either empty or
+   * somebody else's hosts entirely.
+   *
+   * getMyTrips is RLS-scoped to the caller and already carries the listing
+   * title and host name, so no extra query is needed to build this list.
+   */
+  const [trips, badges] = await Promise.all([getMyTrips(), getGuestBadges(user.id)]);
+
+  // One entry per host, keeping the most recent booking.
   const seen = new Set<string>();
-  const recipients = fromBookings
-    .sort((a, b) => b.booking.checkIn.localeCompare(a.booking.checkIn))
-    .filter((x) => {
-      if (seen.has(x.host!.id)) return false;
-      seen.add(x.host!.id);
+  const recipients = trips
+    .filter((b) => b.propertyTitle && b.hostId)
+    .sort((a, b) => b.checkIn.localeCompare(a.checkIn))
+    .filter((b) => {
+      if (seen.has(b.hostId)) return false;
+      seen.add(b.hostId);
       return true;
     })
-    .map((x) => ({
-      hostId: x.host!.id,
-      hostName: x.host!.displayName,
-      propertyId: x.property!.id,
-      propertyTitle: x.property!.title,
-      context: `Booking ${x.booking.ref}`,
+    .map((b) => ({
+      hostId: b.hostId,
+      hostName: b.hostGivenName ?? "Your host",
+      propertyId: b.propertyId,
+      propertyTitle: b.propertyTitle!,
+      context: `Booking ${b.ref}`,
     }));
 
-  // An enquiry about a specific listing, arrived at from the listing page.
-  const enquiry = propertyId ? getProperty(propertyId) : undefined;
-  if (enquiry && !seen.has(enquiry.hostId)) {
-    const host = usersById[enquiry.hostId];
-    if (host) {
+  /**
+   * An enquiry about a specific listing, arrived at from the listing page.
+   *
+   * The host's name comes from public_profiles rather than the property row:
+   * `profiles` is self-only under RLS, so a guest cannot read their host's
+   * record directly — the same constraint that printed "Hosted by —" on the
+   * receipt until it was routed through the public view.
+   */
+  if (propertyId) {
+    const enquiry = await getPropertyById(propertyId);
+    if (enquiry && !seen.has(enquiry.hostId)) {
+      const host = await getPublicProfile(enquiry.hostId);
       recipients.unshift({
-        hostId: host.id,
-        hostName: host.displayName,
+        hostId: enquiry.hostId,
+        hostName: host?.displayName ?? "The host",
         propertyId: enquiry.id,
         propertyTitle: enquiry.title,
         context: "Enquiry",
@@ -77,8 +95,8 @@ export default async function NewMessagePage({ searchParams }: Props) {
     <DashboardShell
       user={user}
       role="guest"
-      tabs={guestTabs(user.id)}
-      groups={guestNav(user.id)}
+      tabs={guestTabs(user.id, { messages: badges.messages })}
+      groups={guestNav(user.id, badges)}
       title="New message"
       subtitle="Ask a host about a stay, before or after you book."
     >

@@ -5,7 +5,9 @@ import * as React from "react";
 import type { User } from "@/lib/data/types";
 import Link from "next/link";
 import { AlertTriangle, Download, Eye, Trash2 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { exportMyDataAction, requestAccountDeletionAction } from "@/server/actions/privacy";
 
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { guestNav } from "@/components/layout/guest-nav";
@@ -23,6 +25,7 @@ import { Field, Input, Switch } from "@/components/ui/form";
  * toggling it back.
  */
 export function AccountPrivacy({ user }: { user: User }) {
+  const router = useRouter();
 
   const [visibility, setVisibility] = React.useState({
     profilePublic: true,
@@ -34,23 +37,64 @@ export function AccountPrivacy({ user }: { user: User }) {
   const [confirmText, setConfirmText] = React.useState("");
   const [deleting, setDeleting] = React.useState(false);
 
+  /**
+   * Hands over the file now.
+   *
+   * This waited 600ms and said a link would be emailed within 30 days. It
+   * emailed nothing. Everything about a person lives in one database, so the
+   * export is a query and the browser saves the result — the 30-day figure
+   * was the legal maximum being quoted as if it were a lead time.
+   */
   async function requestExport() {
     setExporting(true);
-    await new Promise((r) => setTimeout(r, 600));
+    const result = await exportMyDataAction();
     setExporting(false);
-    toast.success("Export requested", {
-      description: `We will email a download link to ${user.email} within 30 days, usually within a day.`,
+
+    if (!result.ok) {
+      toast.error(result.error);
+      return;
+    }
+
+    /**
+     * A blob and an object URL, revoked immediately after the click.
+     *
+     * Leaving it un-revoked keeps the whole export — every booking, payment
+     * and message — alive in memory for the life of the tab.
+     */
+    const blob = new Blob([result.json], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = result.filename;
+    link.click();
+    URL.revokeObjectURL(url);
+
+    toast.success("Your data has been downloaded", {
+      description: "Everything we hold about you, as JSON.",
     });
   }
 
   async function deleteAccount() {
     setDeleting(true);
-    await new Promise((r) => setTimeout(r, 600));
+    const result = await requestAccountDeletionAction();
     setDeleting(false);
-    toast.success("Deletion scheduled", {
-      description: "Your account closes in 30 days. Sign in before then to cancel.",
-    });
+
+    if (!result.ok) {
+      toast.error(result.error, { duration: 8000 });
+      return;
+    }
+
     setConfirmText("");
+    toast.success("Deletion scheduled", {
+      description: result.scheduledFor
+        ? `Your account closes on ${new Date(result.scheduledFor).toLocaleDateString("en-GB", {
+            day: "numeric",
+            month: "long",
+            year: "numeric",
+          })}. Sign in before then to cancel.`
+        : "Your account closes in 30 days. Sign in before then to cancel.",
+    });
+    router.refresh();
   }
 
   return (

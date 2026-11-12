@@ -120,6 +120,20 @@ export function checkUnitAvailability(
   guests = { adults: 2, children: 0 },
   rooms = 1,
   now = new Date(),
+  /**
+   * Real taken nights, from public.unit_blocked_dates (0043).
+   *
+   * When supplied, these REPLACE the synthetic block lookup below. The
+   * synthetic path manufactures "Owner stay" and "Deep clean" blocks from a
+   * seeded RNG and looks the property up in the fixture map — which is why a
+   * real listing showed no blocks at all and a fixture one showed blocks its
+   * host never created.
+   *
+   * Optional rather than required because this module is still imported by
+   * fixture-backed search screens; those are being migrated route by route.
+   * Anything reached from a real listing page passes this.
+   */
+  blockedDates?: string[],
 ): AvailabilityResult {
   const total = unit.instanceCount;
   const fail = (reason: AvailabilityFailure): AvailabilityResult => ({
@@ -141,8 +155,32 @@ export function checkUnitAvailability(
 
   if (guests.adults + guests.children > unit.maxOccupancy * rooms) return fail("over_capacity");
 
-  const overlapping = unitBlocks(property.id, unit.id).filter((b) => rangesOverlap(b, range)).length;
-  const left = total - overlapping;
+  let left: number;
+
+  if (blockedDates) {
+    /**
+     * A night in `blockedDates` is one where EVERY instance is taken, so a
+     * single overlapping night makes the stay impossible regardless of how
+     * many instances the unit has.
+     *
+     * Check-out is exclusive: leaving on a blocked morning is fine, because
+     * the night of the 4th being full does not stop a stay that ends on the
+     * 4th. Getting this wrong refuses a legitimate booking, which is the
+     * complaint this whole change answers.
+     */
+    const taken = new Set(blockedDates);
+    let hit = false;
+    for (let d = parseDate(range.checkIn); toISODate(d) < range.checkOut; d = addDays(d, 1)) {
+      if (taken.has(toISODate(d))) {
+        hit = true;
+        break;
+      }
+    }
+    left = hit ? 0 : total;
+  } else {
+    const overlapping = unitBlocks(property.id, unit.id).filter((b) => rangesOverlap(b, range)).length;
+    left = total - overlapping;
+  }
 
   if (left < rooms) return fail("dates_taken");
 
@@ -194,6 +232,23 @@ export type CalendarDay = {
   blocks: Block[];
 };
 
+/**
+ * One night as the database describes it.
+ *
+ * Supplied by the host calendar, which reads public.host_calendar — real
+ * bookings, real host blocks, real per-night rates. Without it monthGrid
+ * falls back to the fixture blocks and the unit base price, which is what
+ * the host calendar did: it showed every night available at one rate no
+ * matter what was actually sold.
+ */
+export type NightState = {
+  isAvailable: boolean;
+  nightlyMinor: number;
+  bookedCount: number;
+  totalInstances: number;
+  note?: string | null;
+};
+
 /** A month grid for one unit, Monday-first, padded to whole weeks. */
 export function monthGrid(
   property: Property,
@@ -201,6 +256,8 @@ export function monthGrid(
   year: number,
   month: number,
   now = new Date(),
+  /** date (ISO) → the real state of that night, when it has been loaded. */
+  nights?: Record<string, NightState>,
 ): CalendarDay[] {
   const first = new Date(year, month, 1);
   const startOffset = (first.getDay() + 6) % 7; // Monday-first
@@ -214,6 +271,52 @@ export function monthGrid(
     const iso = toISODate(d);
     const dayRange = { checkIn: iso, checkOut: toISODate(addDays(d, 1)) };
     const dayBlocks = blocks.filter((b) => rangesOverlap(b, dayRange));
+
+    /**
+     * Real data wins outright where it exists.
+     *
+     * A night the host has closed is rendered as a block so it reads the
+     * same as any other unavailable night, and a sold-out night reports no
+     * instances left — which is also what makes it unselectable.
+     */
+    const real = nights?.[iso];
+
+    if (real) {
+      const realBlocks: Block[] = [];
+
+      if (real.bookedCount > 0) {
+        realBlocks.push({
+          unitId: unit.id,
+          checkIn: iso,
+          checkOut: dayRange.checkOut,
+          reason: 'booking',
+          label: real.bookedCount + ' of ' + real.totalInstances + ' sold',
+        });
+      }
+
+      if (!real.isAvailable) {
+        realBlocks.push({
+          unitId: unit.id,
+          checkIn: iso,
+          checkOut: dayRange.checkOut,
+          reason: 'host_block',
+          label: real.note ?? 'Closed by you',
+        });
+      }
+
+      return {
+        date: iso,
+        inMonth: d.getMonth() === month,
+        isPast: iso < todayIso,
+        isToday: iso === todayIso,
+        instancesLeft: real.isAvailable
+          ? Math.max(0, real.totalInstances - real.bookedCount)
+          : 0,
+        totalInstances: real.totalInstances,
+        priceMinor: real.nightlyMinor,
+        blocks: realBlocks,
+      };
+    }
 
     return {
       date: iso,

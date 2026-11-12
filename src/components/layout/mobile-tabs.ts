@@ -1,8 +1,4 @@
 import type { TabItem } from "./mobile-tab-bar";
-import { bookingsForHost } from "@/lib/data/bookings";
-import { disputes } from "@/lib/data/finance";
-import { threadsForUser, unreadCount } from "@/lib/data/messaging";
-import { properties } from "@/lib/data/properties";
 
 /**
  * Mobile tab manifests.
@@ -11,44 +7,57 @@ import { properties } from "@/lib/data/properties";
  * a sixth target makes every one of them too narrow to hit reliably. These are
  * the highest-frequency destinations per role; everything else stays in the
  * drawer.
+ *
+ * Badge counts are PASSED IN, not computed here.
+ *
+ * They used to come from the fixture modules — `unreadCount(userId)`,
+ * `bookingsForHost(hostId)`, `properties.filter(...)` — which meant the number
+ * beside Inbox belonged to one hardcoded fixture person and followed every
+ * real account around the app. Fixing the pages those badges point at did not
+ * help, because the badges never read from them.
+ *
+ * Omitting a count renders no badge, which is the right default: a screen that
+ * has not been migrated shows nothing rather than somebody else's figure.
  */
 
-export function guestTabs(userId: string): TabItem[] {
+export function guestTabs(userId: string, badges: { messages?: number } = {}): TabItem[] {
   return [
     { href: "/search", label: "Search", icon: "Search" },
     { href: "/trips", label: "Trips", icon: "Plane" },
     { href: "/wishlists", label: "Saved", icon: "Heart" },
-    { href: "/messages", label: "Inbox", icon: "MessageSquare", badge: unreadCount(userId) },
+    { href: "/messages", label: "Inbox", icon: "MessageSquare", badge: badges.messages },
     { href: "/account", label: "Account", icon: "User", exact: true },
   ];
 }
 
-export function hostTabs(hostId: string): TabItem[] {
-  const pending = bookingsForHost(hostId).filter((b) => b.status === "pending_host").length;
-  const unread = threadsForUser(hostId).filter((t) => t.unreadFor.includes(hostId)).length;
-
+export function hostTabs(
+  hostId: string,
+  badges: { pendingBookings?: number; unreadMessages?: number } = {},
+): TabItem[] {
   return [
     { href: "/host", label: "Today", icon: "LayoutDashboard", exact: true },
     { href: "/host/calendar", label: "Calendar", icon: "CalendarDays" },
-    { href: "/host/reservations", label: "Bookings", icon: "Users", badge: pending },
-    { href: "/host/inbox", label: "Inbox", icon: "MessageSquare", badge: unread },
+    {
+      href: "/host/reservations",
+      label: "Bookings",
+      icon: "Users",
+      badge: badges.pendingBookings,
+    },
+    { href: "/host/inbox", label: "Inbox", icon: "MessageSquare", badge: badges.unreadMessages },
     { href: "/host/earnings", label: "Earnings", icon: "Wallet", exact: true },
   ];
 }
 
-export function adminTabs(): TabItem[] {
-  const pendingListings = properties.filter((p) => p.status === "pending_review").length;
-  const openDisputes = disputes.filter(
-    (d) => !["closed", "resolved_guest", "resolved_host"].includes(d.status),
-  ).length;
-
+export function adminTabs(
+  badges: { pendingListings?: number; openDisputes?: number } = {},
+): TabItem[] {
   return [
     { href: "/admin", label: "Ops", icon: "LayoutDashboard", exact: true },
     {
       href: "/admin/moderation/listings",
       label: "Approvals",
       icon: "FileSearch",
-      badge: pendingListings,
+      badge: badges.pendingListings,
     },
     { href: "/admin/users", label: "Users", icon: "Users", exact: true },
     { href: "/admin/finance", label: "Payments", icon: "Banknote", exact: true },
@@ -56,7 +65,7 @@ export function adminTabs(): TabItem[] {
       href: "/admin/finance/disputes",
       label: "Disputes",
       icon: "AlertTriangle",
-      badge: openDisputes,
+      badge: badges.openDisputes,
     },
   ];
 }

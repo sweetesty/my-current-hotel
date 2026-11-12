@@ -5,7 +5,9 @@ import * as React from "react";
 import type { Property, Review, User } from "@/lib/data/types";
 import Link from "next/link";
 import { MessageSquare, Star } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { postReviewReplyAction } from "@/server/actions/review-reply";
 
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { hostNav } from "@/components/layout/host-nav";
@@ -35,6 +37,8 @@ export function HostReviews({
 
   const [replyingTo, setReplyingTo] = React.useState<string | null>(null);
   const [draft, setDraft] = React.useState("");
+  const [pending, startTransition] = React.useTransition();
+  const router = useRouter();
   const [replied, setReplied] = React.useState<Set<string>>(new Set());
 
   const unanswered = reviews.filter((r) => !r.response && !replied.has(r.id));
@@ -58,13 +62,35 @@ export function HostReviews({
     ]),
   ) as Record<string, number>;
 
+  /**
+   * Posts the reply.
+   *
+   * This added the review id to a local Set and announced "Response
+   * published". Nothing was written, so the reply vanished on reload and the
+   * host believed they had answered a complaint that still sits unanswered
+   * under their listing.
+   */
   function postReply(reviewId: string) {
-    if (!draft.trim()) return;
-    setReplied((prev) => new Set(prev).add(reviewId));
-    setReplyingTo(null);
-    setDraft("");
-    toast.success("Response published", {
-      description: "Guests see your reply directly beneath their review.",
+    const body = draft.trim();
+    if (!body) return;
+
+    startTransition(async () => {
+      const result = await postReviewReplyAction({ reviewId, body });
+
+      if (!result.ok) {
+        // The draft is KEPT. Clearing a reply somebody just wrote because the
+        // network hiccuped is how you lose it twice.
+        toast.error(result.error);
+        return;
+      }
+
+      setReplied((prev) => new Set(prev).add(reviewId));
+      setReplyingTo(null);
+      setDraft("");
+      toast.success("Response published", {
+        description: "Guests see your reply directly beneath their review.",
+      });
+      router.refresh();
     });
   }
 
@@ -217,8 +243,12 @@ export function HostReviews({
                                 autoFocus
                               />
                               <div className="flex gap-2">
-                                <Button size="sm" onClick={() => postReply(review.id)} disabled={!draft.trim()}>
-                                  Publish response
+                                <Button
+                                  size="sm"
+                                  onClick={() => postReply(review.id)}
+                                  disabled={pending || !draft.trim()}
+                                >
+                                  {pending ? "Publishing…" : "Publish response"}
                                 </Button>
                                 <Button
                                   size="sm"

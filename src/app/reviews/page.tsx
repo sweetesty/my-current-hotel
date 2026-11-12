@@ -11,33 +11,34 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
 import { SafeImage } from "@/components/ui/safe-image";
-import { propertiesById } from "@/lib/data/properties";
-import { reviewableBookings, reviewsByAuthor } from "@/lib/data/reviews";
-import { currentGuest, usersById } from "@/lib/data/users";
+import { getGuestBadges } from "@/server/queries/badges";
+import { getMyReviewableStays, getMyWrittenReviews } from "@/server/queries/my-reviews";
+import { requireMyProfile } from "@/server/queries/profiles";
 import { formatDate, formatDateRange } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Reviews", robots: { index: false, follow: false } };
 
-export default function GuestReviewsPage() {
-  const user = currentGuest;
+export default async function GuestReviewsPage() {
+  const user = await requireMyProfile();
+  const [stays, written, badges] = await Promise.all([
+    getMyReviewableStays(),
+    getMyWrittenReviews(),
+    getGuestBadges(user.id),
+  ]);
 
   // Still open, sorted by urgency — the one about to expire goes first.
-  const pending = reviewableBookings(user.id)
-    .map((b) => ({ booking: b, daysRemaining: reviewDaysRemaining(b.checkOut) }))
+  const pending = stays
+    .map((stay) => ({ stay, daysRemaining: reviewDaysRemaining(stay.checkOut) }))
     .filter(({ daysRemaining }) => daysRemaining > 0)
     .sort((a, b) => a.daysRemaining - b.daysRemaining);
-
-  const written = reviewsByAuthor(user.id).sort((a, b) =>
-    (b.publishedAt ?? b.submittedAt).localeCompare(a.publishedAt ?? a.submittedAt),
-  );
 
   return (
     <DashboardShell
       user={user}
       role="guest"
-      tabs={guestTabs(user.id)}
-      groups={guestNav(user.id)}
+      tabs={guestTabs(user.id, { messages: badges.messages })}
+      groups={guestNav(user.id, badges)}
       title="Reviews"
       subtitle={
         pending.length > 0
@@ -60,19 +61,18 @@ export default function GuestReviewsPage() {
             />
           ) : (
             <ul className="space-y-4">
-              {pending.map(({ booking, daysRemaining }) => {
-                const property = propertiesById[booking.propertyId]!;
-                const host = usersById[booking.hostId]!;
+              {pending.map(({ stay, daysRemaining }) => {
                 const urgent = daysRemaining <= 3;
+                const photoUrl = stay.propertyPhotoUrl;
 
                 return (
-                  <li key={booking.id}>
+                  <li key={stay.bookingId}>
                     <Card className={cn(urgent && "border-warning/40")}>
                       <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center">
                         <div className="relative aspect-[4/3] w-full shrink-0 overflow-hidden rounded-lg bg-bg-muted sm:aspect-auto sm:size-24">
-                          {property.photos[0] && (
+                          {photoUrl && (
                             <SafeImage
-                              src={property.photos[0].url}
+                              src={photoUrl}
                               alt=""
                               fill
                               sizes="(max-width: 640px) 100vw, 96px"
@@ -84,13 +84,13 @@ export default function GuestReviewsPage() {
 
                         <div className="min-w-0 flex-1">
                           <h3 className="text-h3">
-                            <Link href={`/rooms/${property.slug}`} className="hover:text-brand">
-                              {property.title}
+                            <Link href={`/rooms/${stay.propertySlug}`} className="hover:text-brand">
+                              {stay.propertyTitle}
                             </Link>
                           </h3>
                           <p className="mt-0.5 text-body-sm text-fg-muted tnum">
-                            {formatDateRange(booking.checkIn, booking.checkOut, "en-GB")} · hosted by{" "}
-                            {host.givenName}
+                            {formatDateRange(stay.checkIn, stay.checkOut, "en-GB")} · hosted by{" "}
+                            {stay.hostGivenName}
                           </p>
                           <Badge
                             tone={urgent ? "warning" : "neutral"}
@@ -103,7 +103,7 @@ export default function GuestReviewsPage() {
                         </div>
 
                         <Button asChild leadingIcon={<PenLine aria-hidden />} className="shrink-0">
-                          <Link href={`/trips/${booking.ref}/review`}>Write review</Link>
+                          <Link href={`/trips/${stay.ref}/review`}>Write review</Link>
                         </Button>
                       </div>
                     </Card>
@@ -124,7 +124,6 @@ export default function GuestReviewsPage() {
 
             <ul className="space-y-4">
               {written.map((review) => {
-                const property = propertiesById[review.propertyId]!;
                 return (
                   <li key={review.id}>
                     <Card>
@@ -132,8 +131,8 @@ export default function GuestReviewsPage() {
                         <div className="flex flex-wrap items-start justify-between gap-3">
                           <div className="min-w-0">
                             <h3 className="text-h3">
-                              <Link href={`/rooms/${property.slug}`} className="hover:text-brand">
-                                {property.title}
+                              <Link href={`/rooms/${review.propertySlug}`} className="hover:text-brand">
+                                {review.propertyTitle}
                               </Link>
                             </h3>
                             <p className="mt-0.5 text-body-sm text-fg-muted">
@@ -149,34 +148,34 @@ export default function GuestReviewsPage() {
                                 key={i}
                                 className={cn(
                                   "size-4",
-                                  i < review.ratingOverall
+                                  i < review.rating
                                     ? "fill-accent text-accent"
                                     : "fill-transparent text-border-strong",
                                 )}
                                 aria-hidden
                               />
                             ))}
-                            <span className="sr-only">{review.ratingOverall} out of 5</span>
+                            <span className="sr-only">{review.rating} out of 5</span>
                           </div>
                         </div>
 
                         <p className="mt-3 text-body text-fg">{review.body}</p>
 
-                        {review.status === "pending" && (
+                        {!review.publishedAt && (
                           <p className="mt-3 rounded-lg bg-info-bg px-3 py-2 text-body-sm text-info-fg">
                             Not published yet — waiting on the host&apos;s review, or the window
                             closing.
                           </p>
                         )}
 
-                        {review.response && (
-                          <div className="mt-4 rounded-lg border-l-2 border-brand bg-bg-subtle p-3.5">
-                            <p className="mb-1 text-body-sm font-semibold text-fg">
-                              Response from the host
-                            </p>
-                            <p className="text-body-sm text-fg-muted">{review.response.body}</p>
-                          </div>
-                        )}
+                        {/*
+                          * The host's reply used to render here from the
+                          * fixture Review's `response` field. The real
+                          * reviews table keeps a host response as its own row,
+                          * which this query does not fetch — so rather than
+                          * show an empty block or invent one, it is left out
+                          * until the response read is written.
+                          */}
                       </div>
                     </Card>
                   </li>

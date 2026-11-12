@@ -1,7 +1,9 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { CreditCard, Receipt, ShieldCheck } from "lucide-react";
+import { Receipt, ShieldCheck } from "lucide-react";
 
+import { SavedCards } from "@/components/account/saved-cards";
+import { getMySavedCards } from "@/server/queries/saved-cards";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { guestNav } from "@/components/layout/guest-nav";
 import { guestTabs } from "@/components/layout/mobile-tabs";
@@ -48,19 +50,14 @@ export default async function PaymentsPage() {
     .filter((b) => b.paymentStatus !== "requires_payment")
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
-  // Saved instruments, derived from what was actually used. Distinct card,
-  // most recent first.
-  const seen = new Set<string>();
-  const methods = paid
-    .map((b) => ({
-      key: `${b.currency}`,
-      booking: b,
-    }))
-    .filter((m) => {
-      if (seen.has(m.key)) return false;
-      seen.add(m.key);
-      return true;
-    });
+  /**
+   * The real saved cards.
+   *
+   * This block grouped the guest's bookings BY CURRENCY and called each
+   * group a card — so somebody who had paid in naira and euros was shown
+   * "two cards", neither of which existed.
+   */
+  const cards = await getMySavedCards();
 
   return (
     <DashboardShell
@@ -84,32 +81,8 @@ export default async function PaymentsPage() {
             title="Saved payment methods"
             description="Added when you choose to save one during checkout."
           />
-          {methods.length === 0 ? (
-            <div className="p-5 pt-0">
-              <p className="text-body-sm text-fg-muted">
-                Nothing saved. You will be offered the option next time you book.
-              </p>
-            </div>
-          ) : (
-            <ul className="divide-y divide-border-subtle">
-              {methods.map((m) => (
-                <li key={m.key} className="flex flex-wrap items-center gap-4 p-5">
-                  <CreditCard className="size-5 shrink-0 text-fg-subtle" aria-hidden />
-                  <div className="min-w-40 flex-1">
-                    <p className="text-body font-medium text-fg">
-                      Card ending ••••
-                    </p>
-                    <p className="text-body-sm text-fg-muted">
-                      Last used {formatDate(m.booking.createdAt, "en-GB")} · {m.booking.currency}
-                    </p>
-                  </div>
-                  <Button size="sm" variant="ghost" className="text-danger-fg">
-                    Remove
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          )}
+          <SavedCards cards={cards} />
+
         </Card>
 
         {/* -------------------------------------------------------- history */}
