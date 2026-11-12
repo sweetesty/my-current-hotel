@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { hostProfileFactsAction, loadListingDraftAction, saveListingDraftAction } from "@/server/actions/unit";
+import { useSession } from "@/lib/auth/use-session";
 
 import { DraftPhotoUploader } from "@/components/host/draft-photo-uploader";
 import { LocationPicker } from "@/components/host/location-picker";
@@ -35,7 +36,23 @@ import { submitListingAction } from "@/server/actions/listing";
 import { cn, groupBy } from "@/lib/utils";
 import type { ZodType } from "zod";
 
-const DRAFT_KEY = "mch-host-draft";
+/**
+ * The saved-draft key, per account.
+ *
+ * It was one shared key, "mch-host-draft". Two accounts on the same phone
+ * therefore shared one draft: a brand-new guest opening the host wizard was
+ * shown the previous account holder's legal first name, legal last name,
+ * phone number and country, already filled in. Those are somebody's identity
+ * details, shown to a stranger, and had they pressed Continue they would have
+ * been submitted as their own.
+ *
+ * Signing out does not help on its own — localStorage outlives a session by
+ * design, which is the whole point of "come back days later". The key has to
+ * carry whose draft it is.
+ */
+function draftKey(userId: string) {
+  return `mch-host-draft:${userId}`;
+}
 
 const SCHEMAS: Record<string, ZodType> = {
   "about-you": AboutYouSchema,
@@ -84,6 +101,8 @@ const EMPTY_DRAFT: Draft = {
 
 export function OnboardingWizard({ step }: { step: StepKey }) {
   const router = useRouter();
+  const { session } = useSession();
+  const userId = session?.userId ?? null;
   const [draft, setDraft] = React.useState<Draft>(EMPTY_DRAFT);
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const [saving, setSaving] = React.useState(false);
@@ -95,11 +114,14 @@ export function OnboardingWizard({ step }: { step: StepKey }) {
    * it during render would produce different HTML on server and client.
    */
   React.useEffect(() => {
+    // Nothing is read or written until we know whose draft it would be.
+    if (!userId) return;
+
     let cancelled = false;
 
     (async () => {
       try {
-        const raw = localStorage.getItem(DRAFT_KEY);
+        const raw = localStorage.getItem(draftKey(userId));
         if (raw) {
           if (!cancelled) setDraft({ ...EMPTY_DRAFT, ...(JSON.parse(raw) as Draft) });
           if (!cancelled) setLoaded(true);
@@ -144,6 +166,7 @@ export function OnboardingWizard({ step }: { step: StepKey }) {
             legalFirstName: facts.legalFirstName ?? undefined,
             legalLastName: facts.legalLastName ?? undefined,
             displayName: facts.displayName ?? undefined,
+            phone: facts.phone ?? undefined,
             countryCode: facts.countryCode ?? EMPTY_DRAFT.aboutYou.countryCode,
           },
           verification: facts.identityVerified
@@ -169,12 +192,13 @@ export function OnboardingWizard({ step }: { step: StepKey }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+    // Re-runs once the session resolves, which is when the key becomes known.
+  }, [userId]);
 
   React.useEffect(() => {
     if (!loaded) return;
     try {
-      localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+      if (userId) localStorage.setItem(draftKey(userId), JSON.stringify(draft));
     } catch {
       /* quota — autosave is best-effort; the server copy is authoritative */
     }
@@ -1631,6 +1655,8 @@ function PayoutStep({ draft, patch, errors }: BodyProps) {
 /* ---------------------------------------------------------------- review */
 
 function ReviewStep({ draft, done }: { draft: Draft; done: Record<StepKey, boolean> }) {
+  const { session } = useSession();
+  const userId = session?.userId ?? null;
   const router = useRouter();
   const [submitting, setSubmitting] = React.useState(false);
 
@@ -1679,7 +1705,7 @@ function ReviewStep({ draft, done }: { draft: Draft; done: Record<StepKey, boole
      * would submit the same property twice.
      */
     try {
-      localStorage.removeItem(DRAFT_KEY);
+      if (userId) localStorage.removeItem(draftKey(userId));
     } catch {
       /* nothing to clear */
     }

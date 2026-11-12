@@ -60,6 +60,16 @@ export function ListingEditor({ property }: { property: Property }) {
   const [submitting, setSubmitting] = React.useState(false);
 
   const [form, setForm] = React.useState({
+    /**
+     * Rates, in major units because that is what a host types.
+     *
+     * The pricing tab was a read-only table with a link to the calendar, so
+     * there was no way to change a nightly rate at all — the action and the
+     * database both accepted one, and nothing could send it. Converted back
+     * to minor units on save, in one place.
+     */
+    baseNightly: (property.units[0]?.baseNightlyMinor ?? 0) / 100,
+    cleaningFee: (property.units[0]?.cleaningFeeMinor ?? 0) / 100,
     title: property.title,
     summary: property.summary,
     description: property.description,
@@ -126,6 +136,10 @@ export function ListingEditor({ property }: { property: Property }) {
          * send it.
          */
         ...(form.lat && form.lng ? { lat: form.lat, lng: form.lng } : {}),
+      },
+      pricing: {
+        baseNightly: Math.round(form.baseNightly * 100),
+        cleaningFee: Math.round(form.cleaningFee * 100),
       },
       propertyType: form.propertyType,
       bookingMode: form.bookingMode,
@@ -559,18 +573,32 @@ export function ListingEditor({ property }: { property: Property }) {
                         <th scope="row" className="px-5 py-3 text-body-sm font-medium text-fg">
                           {unit.name}
                         </th>
-                        <td className="px-5 py-3 text-right text-body-sm text-fg tnum">
-                          {formatMoney(unit.baseNightlyMinor, property.currency)}
+                        <td className="px-5 py-3 text-right">
+                          <Input
+                            type="number"
+                            inputMode="decimal"
+                            min={1}
+                            value={form.baseNightly}
+                            onChange={(e) => set("baseNightly", Number(e.target.value))}
+                            className="w-28 text-right"
+                            aria-label={`Nightly rate for ${unit.name}`}
+                          />
                         </td>
                         <td className="px-5 py-3 text-right text-body-sm text-fg-muted tnum">
                           {unit.weekendNightlyMinor
                             ? formatMoney(unit.weekendNightlyMinor, property.currency)
                             : "—"}
                         </td>
-                        <td className="px-5 py-3 text-right text-body-sm text-fg-muted tnum">
-                          {unit.cleaningFeeMinor
-                            ? formatMoney(unit.cleaningFeeMinor, property.currency)
-                            : "—"}
+                        <td className="px-5 py-3 text-right">
+                          <Input
+                            type="number"
+                            inputMode="decimal"
+                            min={0}
+                            value={form.cleaningFee}
+                            onChange={(e) => set("cleaningFee", Number(e.target.value))}
+                            className="w-28 text-right"
+                            aria-label={`Cleaning fee for ${unit.name}`}
+                          />
                         </td>
                         <td className="px-5 py-3 text-right text-body-sm font-semibold text-success-fg tnum">
                           {formatMoney(unit.baseNightlyMinor - commission, property.currency)}

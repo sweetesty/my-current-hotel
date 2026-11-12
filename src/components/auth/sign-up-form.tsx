@@ -99,7 +99,7 @@ export function SignUpForm() {
           given_name: parsed.data.firstName,
           family_name: parsed.data.lastName,
         },
-        emailRedirectTo: `${window.location.origin}/auth/callback?next=/trips`,
+        emailRedirectTo: `${window.location.origin}/auth/callback?next=/`,
       },
     });
 

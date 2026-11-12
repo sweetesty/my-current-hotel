@@ -84,7 +84,7 @@ export function ResetPasswordForm() {
     }
 
     toast.success("Password updated", { description: "You are signed in with your new password." });
-    router.push("/trips");
+    router.push("/");
     router.refresh();
   }
 

@@ -222,6 +222,7 @@ export type HostProfileFacts = {
   legalFirstName?: string;
   legalLastName?: string;
   displayName?: string;
+  phone?: string;
   countryCode?: string;
   identityVerified: boolean;
   hasPayoutAccount: boolean;
@@ -236,7 +237,7 @@ export async function hostProfileFactsAction(): Promise<HostProfileFacts | null>
   const [{ data: profile }, { count: payoutAccounts }] = await Promise.all([
     supabase
       .from("profiles")
-      .select("given_name, family_name, display_name, country_code, identity_status")
+      .select("given_name, family_name, display_name, phone_e164, country_code, identity_status")
       .eq("id", session.userId)
       .maybeSingle(),
     supabase
@@ -249,6 +250,8 @@ export async function hostProfileFactsAction(): Promise<HostProfileFacts | null>
     legalFirstName: profile?.given_name ?? undefined,
     legalLastName: profile?.family_name ?? undefined,
     displayName: profile?.display_name ?? undefined,
+    // Already on the profile. Asking for it again reads as having lost it.
+    phone: profile?.phone_e164 ?? undefined,
     countryCode: profile?.country_code ?? undefined,
     identityVerified: profile?.identity_status === "verified",
     hasPayoutAccount: (payoutAccounts ?? 0) > 0,

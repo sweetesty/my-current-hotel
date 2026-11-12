@@ -81,6 +81,26 @@ export function DocumentUploader({
   }, [preview]);
 
   async function upload(file: File) {
+    /**
+     * Whose folder must be known before anything is written.
+     *
+     * The wizard resolves it asynchronously — it calls getUser() in an effect
+     * and starts with an empty string — so tapping a slot in the first moment
+     * on the page built the path "/identity/back.jpg". The first folder
+     * segment is then empty rather than the user's id, which is precisely
+     * what the bucket's policy checks, and the upload came back as "new row
+     * violates row-level security policy".
+     *
+     * The policy was right. Refusing to write a file into a folder belonging
+     * to nobody is the behaviour we want; the mistake was asking it to.
+     */
+    if (!folder) {
+      toast.error("One moment", {
+        description: "We are still confirming your account. Try that again in a second.",
+      });
+      return;
+    }
+
     if (!ACCEPTED.includes(file.type)) {
       toast.error("Unsupported file", { description: "JPEG, PNG, WebP or PDF only." });
       return;
@@ -155,7 +175,8 @@ export function DocumentUploader({
       <button
         type="button"
         onClick={() => inputRef.current?.click()}
-        disabled={busy}
+        // Also while the folder is unknown — see upload().
+        disabled={busy || !folder}
         aria-label={done ? `Replace ${label}` : `Upload ${label}`}
         className={cn(
           "flex w-full flex-col items-center gap-2 rounded-xl border-2 border-dashed p-6 text-center transition-colors",

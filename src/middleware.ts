@@ -73,7 +73,20 @@ export async function middleware(request: NextRequest) {
 
   if (user && AUTH_PAGES.includes(pathname)) {
     const url = request.nextUrl.clone();
-    url.pathname = request.nextUrl.searchParams.get("next") ?? "/trips";
+    /**
+     * Home, not Trips.
+     *
+     * Every default in the auth flow pointed at /trips, so signing in — or
+     * merely opening the sign-in page while already signed in — landed on
+     * "Nothing booked yet". For a new account that is the first screen of the
+     * whole product: an empty list, reporting the obvious, on a site they
+     * have not been shown yet. The home page has the search on it.
+     *
+     * This is the redirect that actually governs it: middleware runs before
+     * the sign-in form's own logic, so changing the form alone changed
+     * nothing. An explicit ?next= still wins.
+     */
+    url.pathname = request.nextUrl.searchParams.get("next") ?? "/";
     url.search = "";
     return NextResponse.redirect(url);
   }

@@ -45,7 +45,7 @@ export async function GET(request: NextRequest) {
 
   const tokenHash = searchParams.get("token_hash");
   const type = searchParams.get("type") as EmailOtpType | null;
-  const next = searchParams.get("next") ?? "/trips";
+  const next = searchParams.get("next") ?? "/";
 
   /**
    * Open-redirect guard, same as the OAuth callback.
@@ -55,7 +55,7 @@ export async function GET(request: NextRequest) {
    * exact moment the user has just authenticated, which is the worst possible
    * moment.
    */
-  const safeNext = next.startsWith("/") && !next.startsWith("//") ? next : "/trips";
+  const safeNext = next.startsWith("/") && !next.startsWith("//") ? next : "/";
 
   if (!tokenHash || !type || !TYPES.has(type)) {
     return NextResponse.redirect(`${origin}/sign-in?error=link_invalid`);

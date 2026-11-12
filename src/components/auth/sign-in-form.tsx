@@ -26,7 +26,17 @@ const SignInSchema = z.object({
 function landingFor(roles: string[]): string {
   if (roles.some((r) => r.startsWith("admin_"))) return "/admin";
   if (roles.includes("host")) return "/host";
-  return "/trips";
+  /**
+   * A guest lands on the home page, not on Trips.
+   *
+   * Trips was the default and it is the worst possible first screen for a new
+   * account: somebody finishes signing up and is shown "Nothing booked yet" —
+   * an empty state reporting the obvious, on a site they have not seen yet.
+   * The home page is where the search is, which is what they came for. A
+   * returning guest with bookings still reaches Trips in one tap, and any
+   * genuine ?next= still wins over this.
+   */
+  return "/";
 }
 
 export function SignInForm({ next }: { next?: string }) {

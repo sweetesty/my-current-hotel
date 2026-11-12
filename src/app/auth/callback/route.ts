@@ -16,7 +16,7 @@ import { createClient } from "@/lib/supabase/server";
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get("code");
-  const next = searchParams.get("next") ?? "/trips";
+  const next = searchParams.get("next") ?? "/";
 
   /**
    * Open-redirect guard. `next` arrives in a URL anyone can craft and put in
@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
    * would send them off-site carrying the trust of our domain. Only
    * same-origin absolute paths are allowed.
    */
-  const safeNext = next.startsWith("/") && !next.startsWith("//") ? next : "/trips";
+  const safeNext = next.startsWith("/") && !next.startsWith("//") ? next : "/";
 
   if (!code) {
     return NextResponse.redirect(`${origin}/sign-in?error=missing_code`);
