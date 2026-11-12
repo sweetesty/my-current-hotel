@@ -6,6 +6,9 @@ import { usePathname } from "next/navigation";
 import * as Icons from "lucide-react";
 import { ChevronLeft, Circle, Menu, X } from "lucide-react";
 
+import { LogOut } from "lucide-react";
+
+import { signOutAction } from "@/lib/auth/actions";
 import { Logo } from "./logo";
 import { MobileTabBar, type TabItem } from "./mobile-tab-bar";
 import { Badge } from "@/components/ui/badge";
@@ -44,6 +47,22 @@ function NavIcon({ name, className }: { name: string; className?: string }) {
  * manifest, accent and density — so a fix to focus handling or the mobile
  * drawer lands in all three at once.
  */
+function SignOutItem() {
+  const [pending, startTransition] = React.useTransition();
+
+  return (
+    <button
+      type="button"
+      disabled={pending}
+      onClick={() => startTransition(async () => void (await signOutAction()))}
+      className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-body text-danger-fg transition-colors hover:bg-danger-bg disabled:opacity-60"
+    >
+      <LogOut className="size-4.5 shrink-0" aria-hidden />
+      <span className="min-w-0 flex-1 truncate">{pending ? "Signing out…" : "Sign out"}</span>
+    </button>
+  );
+}
+
 export function DashboardShell({
   user,
   groups,
@@ -126,6 +145,22 @@ export function DashboardShell({
           </ul>
         </div>
       ))}
+
+      {/*
+        Sign out, on every dashboard.
+
+        It lived only in the header's account menu, so leaving the site meant
+        going back to the front page first — from the account pages, the host
+        dashboard and the admin console alike. On a phone that is three taps
+        and a guess about where it went, and "how do I get out of this" is not
+        a puzzle to set somebody.
+
+        Here rather than in each nav list because this one shell renders all
+        three, so one entry covers the sidebar and the mobile drawer at once.
+      */}
+      <div className="border-t border-border-subtle pt-4">
+        <SignOutItem />
+      </div>
     </nav>
   );
 

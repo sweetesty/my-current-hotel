@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, Heart, MapPin, Users, Zap } from "lucide-react";
+import { ChevronLeft, ChevronRight, Heart, ImageOff, MapPin, Users, Zap } from "lucide-react";
 
 import { Badge, SuperhostBadge } from "@/components/ui/badge";
 import { Rating } from "@/components/ui/rating";
@@ -26,7 +26,27 @@ function CardGallery({ property, priority }: { property: Property; priority?: bo
     setIndex((i) => (i + delta + photos.length) % photos.length);
   };
 
-  if (!photos.length) return null;
+  /**
+   * A listing with no photos still occupies its box.
+   *
+   * This returned null, and the badges are absolutely positioned siblings of
+   * the gallery inside the same relative wrapper. With the gallery gone the
+   * wrapper collapsed to nothing and "Instant book" landed on top of the
+   * title — the card read "B⚡Instant bookommon problem". The overlap was the
+   * visible symptom; the missing photo was the actual fault.
+   *
+   * Reserving the same 4:3 box keeps the card the right shape in a grid of
+   * cards, and says plainly that a photo is missing rather than drawing a
+   * broken one.
+   */
+  if (!photos.length) {
+    return (
+      <div className="flex aspect-[4/3] items-center justify-center rounded-xl bg-bg-muted">
+        <ImageOff className="size-6 text-fg-subtle" aria-hidden />
+        <span className="sr-only">No photo yet</span>
+      </div>
+    );
+  }
 
   return (
     <div
