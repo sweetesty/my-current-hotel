@@ -12,6 +12,7 @@ import { hostProfileFactsAction, loadListingDraftAction, saveListingDraftAction 
 
 import { DraftPhotoUploader } from "@/components/host/draft-photo-uploader";
 import { LocationPicker } from "@/components/host/location-picker";
+import { RegionCitySelect } from "@/components/host/region-city-select";
 import { IdentityDocuments } from "@/components/host/document-uploader";
 import { Logo } from "@/components/layout/logo";
 import { Badge } from "@/components/ui/badge";
@@ -841,20 +842,20 @@ function LocationStep({ draft, patch, errors }: BodyProps) {
           </Field>
 
           <div className="grid gap-4 sm:grid-cols-3">
-            <Field label="City" htmlFor="city" required error={errors.city}>
-              <Input
-                value={v.city ?? ""}
-                onChange={(e) => patch("location", { city: e.target.value })}
-                autoComplete="address-level2"
-              />
-            </Field>
-            <Field label="State or region" htmlFor="state">
-              <Input
-                value={v.state ?? ""}
-                onChange={(e) => patch("location", { state: e.target.value })}
-                autoComplete="address-level1"
-              />
-            </Field>
+            {/*
+              * State and city follow the country.
+              *
+              * Both were free-text boxes, so one place arrived under several
+              * spellings and search — which matches on city — treated them
+              * as different places.
+              */}
+            <RegionCitySelect
+              countryCode={v.countryCode ?? "NG"}
+              state={v.state ?? ""}
+              city={v.city ?? ""}
+              onStateChange={(state) => patch("location", { state })}
+              onCityChange={(city) => patch("location", { city })}
+            />
             <Field label="Postal code" htmlFor="postalCode">
               <Input
                 value={v.postalCode ?? ""}

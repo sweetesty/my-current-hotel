@@ -422,29 +422,6 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /**
-   * Form controls are 16px on touch devices. This is not a design choice.
-   *
-   * iOS Safari zooms the page in when you focus an input whose font-size is
-   * below 16px — and it does NOT zoom back out when the field loses focus.
-   * Our controls use .text-body, which is 15px. So tapping the search box on
-   * a phone magnified the whole site and left it that way: every page after
-   * it looked broken and had to be pinched out by hand. It reads as "the
-   * site is not responsive", which is exactly how it was reported.
-   *
-   * 15px against 16px is invisible; a page stuck at 1.3× zoom is not.
-   *
-   * Scoped to `pointer: coarse` rather than a width breakpoint, because the
-   * behaviour belongs to touch input, not to screen size — a small desktop
-   * window has no such problem and keeps the intended type scale.
-   */
-  @media (pointer: coarse) {
-    input:not([type="checkbox"]):not([type="radio"]),
-    select,
-    textarea {
-      font-size: 16px;
-    }
-  }
 }
 
 /* ============================================================================
@@ -859,5 +836,42 @@
      the weight of the figure are enough. */
   .receipt-document section > div:last-of-type {
     padding: 0.5rem 0 !important;
+  }
+}
+
+/* ============================================================================
+   Touch devices: form controls are 16px. This is not a design choice.
+   ============================================================================
+
+   iOS Safari zooms the page IN when you focus an input whose font-size is
+   below 16px, and it does not zoom back out when the field loses focus. Our
+   controls use .text-body, which is 15px — so tapping the search box
+   magnified the whole site and left it magnified for every page after. The
+   visitor pinches out to compensate, Safari remembers that zoom per site,
+   and from then on every screen renders small with dead space beside it.
+   Reported, entirely reasonably, as "the site is not mobile responsive".
+
+   WHERE THIS LIVES MATTERS, and I got it wrong the first time.
+
+   It was written inside `@media (prefers-color-scheme: dark)`, nested under
+   `html:not(.light):not(.dark)` — a selector that cannot match an input. So
+   the rule compiled to nothing: `font-size: 16px` appeared zero times in the
+   built stylesheet, and the fix I had already shipped and described had
+   never once applied.
+
+   At the end of the file, outside every block, and NOT in @layer base:
+   a base-layer rule loses to any utility class on the element, and the
+   controls carry `text-body`. Unlayered CSS beats layered CSS regardless of
+   order, so this wins over the utility without !important.
+
+   Scoped to `pointer: coarse` rather than a width breakpoint, because the
+   behaviour belongs to touch input and not to screen size — a narrow desktop
+   window has no such problem and keeps the intended type scale.
+   ========================================================================== */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    font-size: 16px;
   }
 }
