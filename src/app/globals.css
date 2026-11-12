@@ -1,4 +1,26 @@
 @import "tailwindcss";
+/**
+ * Tell Tailwind where the markup is.
+ *
+ * Without this it finds almost nothing. v4 auto-detects sources by walking
+ * out from the stylesheet, and this file lives in src/app — so src/components
+ * is a SIBLING it never visits. Every class used only in a component was
+ * therefore never generated.
+ *
+ * The damage was invisible on a desktop and total on a phone, because the
+ * classes that went missing were the responsive ones. Measured in the
+ * production bundle: `lg:relative` present, but `lg:block`, `lg:hidden`,
+ * `sm:grid-cols-2` and `md:flex` all ZERO occurrences. So the dashboard
+ * sidebar could never show, grids never gained columns, and the mobile-only
+ * rules never had desktop counterparts to switch off — reported, correctly,
+ * as "the site is not mobile responsive".
+ *
+ * Explicit beats clever here: these two lines are cheap to read and cannot
+ * silently stop matching when a folder moves.
+ */
+@source "../**/*.{ts,tsx}";
+@source "../../src/**/*.{ts,tsx}";
+
 
 /*
  * MapLibre's stylesheet is imported HERE rather than from the map component.

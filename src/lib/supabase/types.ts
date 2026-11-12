@@ -3539,6 +3539,35 @@ export type Database = {
           },
         ]
       }
+      host_applications: {
+        Row: {
+          id: string
+          user_id: string
+          status: string
+          about: string | null
+          property_summary: string | null
+          submitted_at: string
+          decided_at: string | null
+          decided_by: string | null
+          decision_note: string | null
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          status?: string
+          about?: string | null
+          property_summary?: string | null
+        }
+        Update: {
+          status?: string
+          about?: string | null
+          property_summary?: string | null
+          decided_at?: string | null
+          decided_by?: string | null
+          decision_note?: string | null
+        }
+        Relationships: []
+      }
       wishlists: {
         Row: {
           created_at: string
@@ -4487,6 +4516,14 @@ export type Database = {
       set_user_role: {
         Args: { p_user: string; p_role: string; p_grant?: boolean }
         Returns: undefined
+      }
+      apply_to_host: {
+        Args: { p_about?: string; p_property_summary?: string }
+        Returns: Json
+      }
+      decide_host_application: {
+        Args: { p_application_id: string; p_approve: boolean; p_note?: string }
+        Returns: Json
       }
       booking_balance_due: {
         Args: { p_booking_ref: string }

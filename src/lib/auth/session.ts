@@ -123,8 +123,15 @@ export async function requireRole(role: UserRole | UserRole[], next?: string): P
   const wanted = Array.isArray(role) ? role : [role];
 
   if (!wanted.some((r) => session.roles.includes(r))) {
-    // Hosting is self-service, so send them to onboarding rather than a dead end.
-    if (wanted.includes("host")) redirect("/host/onboarding/about-you");
+    /**
+     * Hosting is applied for, not self-service (0092).
+     *
+     * This used to send them straight into onboarding, which was right when
+     * become_host() granted the role on request. Now that an admin decides,
+     * that route walks somebody through twelve steps and refuses them at the
+     * end — so they go to the application instead.
+     */
+    if (wanted.includes("host")) redirect("/host/apply");
 
     /**
      * 404, not 403, for admin routes. A 403 confirms the route exists and that

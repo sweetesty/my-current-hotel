@@ -35,6 +35,14 @@ export function adminNav(): NavGroup[] {
           icon: "BadgeCheck",
           badge: pendingVerifications,
         },
+        {
+          // Deciding who may host at all. Hosting stopped being self-service
+          // in 0092, so without this queue the role can only be granted by
+          // running SQL by hand.
+          href: "/admin/hosts",
+          label: "Host applications",
+          icon: "UserCheck",
+        },
         { href: "/admin/users", label: "Users", icon: "Users", exact: true },
         { href: "/admin/properties", label: "All properties", icon: "Home" },
       ],
