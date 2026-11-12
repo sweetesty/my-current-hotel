@@ -30,7 +30,7 @@ export const AMENITY_GROUPS: { key: AmenityGroupKey; label: string }[] = [
   { key: "bedroom", label: "Bedroom & laundry" },
   { key: "kitchen", label: "Kitchen & dining" },
   { key: "entertainment", label: "Entertainment" },
-  { key: "outdoor", label: "Outdoor" },
+  { key: "outdoor", label: "Outdoors & views" },
   { key: "parking", label: "Parking & transport" },
   { key: "services", label: "Services" },
   { key: "safety", label: "Safety" },
@@ -111,6 +111,27 @@ export const AMENITIES: Amenity[] = [
   { key: "lift", label: "Lift", group: "accessibility", icon: "ArrowUpDown", isFilterable: true },
   { key: "wide_doorway", label: "Wide doorways", group: "accessibility", icon: "DoorOpen", isFilterable: true },
   { key: "grab_rails", label: "Bathroom grab rails", group: "accessibility", icon: "Grip", isFilterable: true },
+
+  // Added in 0104 — read against Booking.com's own list.
+  //
+  // Their kitchen granularity is right: a counter with a kettle is not a
+  // kitchen, and a guest booking a month on "Kitchen" who finds a
+  // kitchenette has been mis-sold.
+  { key: "kitchenette", label: "Kitchenette", group: "kitchen", icon: "CookingPot", isFilterable: false },
+  { key: "kitchenware", label: "Pots, pans & crockery", group: "kitchen", icon: "Utensils", isFilterable: false },
+  { key: "electric_kettle", label: "Electric kettle", group: "kitchen", icon: "CupSoda", isFilterable: false },
+
+  // Their list has no word for any of these, and on this market they are
+  // among the first things a guest checks.
+  { key: "inverter", label: "Inverter / solar backup", group: "popular", icon: "BatteryCharging", isFilterable: true },
+  { key: "borehole", label: "Borehole / running water", group: "services", icon: "Droplets", isFilterable: true },
+  { key: "prepaid_meter", label: "Prepaid electricity meter", group: "services", icon: "Gauge", isFilterable: false },
+  { key: "water_heater", label: "Water heater", group: "bathroom", icon: "Flame", isFilterable: false },
+
+  // "24-hour security" reads as a hotel desk. These are the questions people
+  // actually ask about a compound.
+  { key: "gated_compound", label: "Gated compound", group: "safety", icon: "DoorClosed", isFilterable: false },
+  { key: "estate_security", label: "Estate security / gatemen", group: "safety", icon: "ShieldCheck", isFilterable: false },
 ];
 
 export const AMENITY_BY_KEY = Object.fromEntries(AMENITIES.map((a) => [a.key, a])) as Record<string, Amenity>;
