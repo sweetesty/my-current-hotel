@@ -660,7 +660,16 @@ function VerificationStep({ draft, patch, errors }: BodyProps) {
     <>
       <StepHeading
         title="Verify your identity"
-        lead="Required before any listing goes live. It is the single biggest reason guests trust a new host."
+        /**
+         * The REASON, before the request.
+         *
+         * The reassurance about how documents are stored sat below the
+         * upload tiles — after the point where somebody decides whether to
+         * photograph their ID at all. Stating why first is what makes that
+         * decision easy, and it is the one thing their flow does better
+         * than ours on this step.
+         */
+        lead="We are required to know who is letting a property, and guests will not book a host nobody has checked. One person reviews this, it is never shown on your listing, and no listing goes live without it."
       />
 
       <Alert tone="info" icon={FileLock2} title="How your documents are handled" className="mb-5">
@@ -801,6 +810,25 @@ function PropertyTypeStep({ draft, patch, errors }: BodyProps) {
           {errors.propertyType && (
             <p role="alert" className="mt-2 text-body-sm text-danger-fg">{errors.propertyType}</p>
           )}
+
+          {/*
+            * What to do when none of them fit.
+            *
+            * Every closed list needs one of these, and this was the only
+            * list in the wizard without it. A host whose place is a
+            * boys' quarters, a serviced duplex or half a compound otherwise
+            * either abandons the form or picks something wrong — and a
+            * wrong category is worse than an approximate one, because
+            * search uses it.
+            *
+            * Said plainly rather than hidden behind a dialog: the answer is
+            * one sentence and does not deserve a click.
+            */}
+          <p className="mt-4 border-t border-border-subtle pt-4 text-body-sm text-fg-muted">
+            <span className="font-medium text-fg">Nothing here fits?</span> Choose the closest one.
+            Guests search by category, so an approximate match still finds you — and you can
+            describe what makes your place different in your own words at the description step.
+          </p>
         </div>
       </Card>
 
@@ -1056,7 +1084,7 @@ function CapacityStep({ draft, patch, errors }: BodyProps) {
       <Card>
         <div className="divide-y divide-border-subtle p-5">
           <NumberField
-            label="Adults"
+            label="How many adults can stay?"
             hint="Maximum adults, 16 and over"
             value={v.maxAdults ?? 2}
             min={1}
@@ -1064,21 +1092,21 @@ function CapacityStep({ draft, patch, errors }: BodyProps) {
             onChange={(value) => patch("capacity", { maxAdults: value })}
           />
           <NumberField
-            label="Children"
+            label="And how many children?"
             hint="Ages 2–15, in addition to adults"
             value={v.maxChildren ?? 0}
             max={16}
             onChange={(value) => patch("capacity", { maxChildren: value })}
           />
           <NumberField
-            label="Bedrooms"
+            label="How many bedrooms?"
             hint="Zero for a studio"
             value={v.bedrooms ?? 1}
             max={20}
             onChange={(value) => patch("capacity", { bedrooms: value })}
           />
           <NumberField
-            label="Beds"
+            label="How many beds in total?"
             hint="Total across the whole place"
             value={v.beds ?? 1}
             min={1}
@@ -1086,7 +1114,7 @@ function CapacityStep({ draft, patch, errors }: BodyProps) {
             onChange={(value) => patch("capacity", { beds: value })}
           />
           <NumberField
-            label="Bathrooms"
+            label="How many bathrooms?"
             hint="Half-steps for a WC without a shower"
             value={v.bathrooms ?? 1}
             min={0.5}
@@ -1108,7 +1136,7 @@ function CapacityStep({ draft, patch, errors }: BodyProps) {
           />
         </div>
         <div className="border-t border-border-subtle p-5">
-          <Field label="Size in square metres" htmlFor="sizeSqm" hint="Optional, but guests look for it.">
+          <Field label="How big is it, in square metres?" htmlFor="sizeSqm" hint="Optional. Guests looking for space do check.">
             <Input
               type="number"
               value={v.sizeSqm ?? ""}
@@ -1254,7 +1282,7 @@ function AmenitiesStep({ draft, patch, errors }: BodyProps) {
           */}
         <Card>
           <div className="p-5">
-            <h2 className="text-h3">Something else?</h2>
+            <h2 className="text-h3">Does your place offer something not on this list?</h2>
             <p className="mt-1 mb-3 text-body-sm text-fg-muted">
               Add anything real that is missing above — a borehole, a prayer room, parking for a
               trailer. Guests see these on your listing.
@@ -1316,7 +1344,7 @@ function PhotosStep({ draft, patch, errors }: BodyProps) {
   return (
     <>
       <StepHeading
-        title="Add your photos"
+        title="Show guests what they are booking"
         lead="Six minimum, including every bathroom. Daylight, blinds open, nothing on the floor."
       />
 
@@ -1549,10 +1577,35 @@ function PricingStep({ draft, patch, errors }: BodyProps) {
                 <dt className="text-fg-muted">Your nightly rate</dt>
                 <dd className="font-medium text-fg tnum">{formatMoney(nightlyMinor, currency)}</dd>
               </div>
+              {/*
+                * The fee, and what it pays for, in the same block.
+                *
+                * This was one line — "Our commission (12%)" and a number in
+                * red — which is the moment a host feels the cut and the only
+                * moment they will read an answer. Leaving it unexplained
+                * invites the obvious question and answers it nowhere.
+                *
+                * Every line below has to be something we actually do. The
+                * temptation is to pad it; a claim a host later finds untrue
+                * costs more than the fee ever did.
+                */}
               <div className="flex justify-between gap-4">
-                <dt className="text-fg-muted">Our commission (12%)</dt>
+                <dt className="text-fg-muted">Our fee (12%)</dt>
                 <dd className="text-fg tnum">−{formatMoney(commission, currency)}</dd>
               </div>
+              <ul className="space-y-1 pl-0 text-body-sm text-fg-subtle">
+                {[
+                  "Card payments, and the cost when one is charged back",
+                  "We hold the money until check-in, so neither side can be cheated",
+                  "Paid to your bank within 24 hours of check-in",
+                  "A person to deal with it when a stay goes wrong",
+                ].map((line) => (
+                  <li key={line} className="flex gap-2">
+                    <Check className="mt-0.5 size-3.5 shrink-0 text-success-fg" aria-hidden />
+                    <span>{line}</span>
+                  </li>
+                ))}
+              </ul>
               <div className="flex justify-between gap-4 border-t border-border pt-2.5">
                 <dt className="font-semibold text-fg">You receive</dt>
                 <dd className="text-h3 text-success-fg tnum">
