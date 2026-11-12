@@ -194,14 +194,19 @@ export function IdentityDecision({ userId }: { userId: string }) {
  * full-width stack — the page rearranging itself around a destructive
  * question.
  *
- * CENTRED WITH FLEX, using base utilities only. Two attempts at positioning
- * failed before this and the reason was not the layout: `sm:max-w-md`,
- * `sm:m-auto` and `sm:h-fit` are not in the generated stylesheet at all, so
- * every rule meant to size and centre the panel did not exist and it
- * stretched edge to edge. Reading the compiled CSS found that in seconds;
- * re-reading the class list would not have. A full-screen flex container
- * centring its child needs none of those variants, and works the same on a
- * phone, where a 24rem panel inside 1rem of padding is the screen anyway.
+ * CENTRED WITH FLEX rather than with inset/margin tricks: `inset-0` plus
+ * `items-center justify-center` centres in both axes with no breakpoint
+ * involved, so it behaves identically on a phone, where a 24rem panel inside
+ * 1rem of padding is the whole screen anyway.
+ *
+ * I claimed in an earlier commit that the `sm:` variants were missing from
+ * the generated stylesheet. That was wrong. `grep -c 'sm\:max-w-md'` through
+ * a shell eats the backslash and searches for `sm:max-w-md`, which CSS
+ * escapes as `sm\:max-w-md` — so the count came back zero for classes that
+ * are present. `grep -F` finds every one of them in the production bundle.
+ * The same escaping mistake was made on this project once before, with
+ * `lg\:block`, and noted at the time. The dialog stretching edge to edge was
+ * a dev server serving a half-built stylesheet, not a missing utility.
  *
  * The email has to be typed. A confirm button is pressed by reflex; typing
  * the address is hard to do against the wrong person by accident, and the

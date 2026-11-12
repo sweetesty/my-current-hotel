@@ -195,7 +195,21 @@ export function DocumentUploader({
   const done = Boolean(uploadedPath);
 
   return (
-    <div>
+    /**
+     * min-w-0, or a long filename widens the whole page.
+     *
+     * This is a grid child, and a grid child's min-width is `auto` — it
+     * refuses to shrink below its content. A camera roll name like
+     * "temp_image_F933D0E0-AF3F-4EAF-A54A-BDC07A341256.webp" is therefore a
+     * floor on the tile's width, the tile pushes the grid wider than the
+     * card, and the page scrolls sideways. The `truncate` below cannot help
+     * until the box is allowed to be narrower than its text.
+     *
+     * Exactly the fault the Card component had, and the reason the site read
+     * as "not mobile responsive": not a missing breakpoint, a box that could
+     * not shrink.
+     */
+    <div className="min-w-0">
       <input
         ref={inputRef}
         type="file"

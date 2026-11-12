@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { getSession } from "@/lib/auth/session";
 import { savePayoutAccountAction } from "@/server/actions/payout-account";
 import { saveListingDraftAction } from "@/server/actions/unit";
+import { dispatchNotificationsNow } from "@/server/notifications/dispatch-now";
 import { rateLimit } from "@/lib/rate-limit";
 import { createClient } from "@/lib/supabase/server";
 import { DraftSchema, type Draft } from "@/lib/onboarding";
@@ -151,6 +152,17 @@ export async function submitListingAction(draft: Draft): Promise<SubmitListingRe
      *
      * Saying something reassuring is not the same as making it true.
      */
+    /**
+     * Send what the application just queued.
+     *
+     * The outbox is filled by triggers and drained by a dispatcher, and the
+     * only callers of that dispatcher were admin actions — so an applicant
+     * got a row in notification_outbox with sent_at null and no email at
+     * all. The cron that would have drained it was removed, deliberately, so
+     * the write path has to send its own.
+     */
+    await dispatchNotificationsNow();
+
     const saved = await saveListingDraftAction(parsed.data, "review");
 
     if (!saved.ok) {

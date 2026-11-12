@@ -8,6 +8,7 @@ import {
 import { AccountStatusButton, DeleteAccountButton, IdentityDecision } from "@/components/admin/user-actions";
 import { RoleManager } from "@/components/admin/role-manager";
 import { getUserContact } from "@/server/queries/admin";
+import { getIdentityDocuments } from "@/server/queries/identity-documents";
 import { countryName } from "@/lib/countries";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { adminNav } from "@/components/layout/admin-nav";
@@ -59,6 +60,14 @@ export default async function AdminUserDetailPage({ params }: Props) {
     // Admin-gated in the database; returns nulls for anyone else.
     getUserContact(id),
   ]);
+
+  /**
+   * Only fetched when there is a decision to make or a record to show.
+   * Every call mints signed URLs and tells the applicant they were viewed,
+   * so it must not run on pages that merely mention somebody.
+   */
+  const documents =
+    user.identityStatus === "unverified" ? [] : await getIdentityDocuments(id);
 
   /**
    * Roles come from the contact lookup, not the public profile.
@@ -225,6 +234,55 @@ export default async function AdminUserDetailPage({ params }: Props) {
               <IdentityDecision userId={user.id} />
             )}
           </div>
+
+          {/*
+            * The documents themselves.
+            *
+            * This card showed a status, a sentence and Approve/Reject, and
+            * nothing to look at — so an admin was asked to confirm somebody
+            * is who they say they are while seeing none of their evidence.
+            * That is not a verification.
+            *
+            * Shown inline at a readable size. The links are signed and
+            * expire in five minutes, the bucket stays private, and opening
+            * this page tells the applicant their documents were viewed.
+            */}
+          {documents.length > 0 && (
+            <div className="border-t border-border-subtle p-5">
+              <p className="text-overline text-fg-subtle">
+                {documents.length} document{documents.length === 1 ? "" : "s"} on file
+              </p>
+              <div className="mt-3 grid gap-4 sm:grid-cols-3">
+                {documents.map((doc) => (
+                  <div key={doc.name} className="min-w-0">
+                    {doc.isPdf ? (
+                      <a
+                        href={doc.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex h-40 items-center justify-center rounded-lg border border-border bg-bg-subtle text-body-sm text-brand"
+                      >
+                        Open PDF
+                      </a>
+                    ) : (
+                      <a href={doc.url} target="_blank" rel="noreferrer">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={doc.url}
+                          alt={doc.name}
+                          className="h-40 w-full rounded-lg border border-border object-contain bg-bg-subtle"
+                        />
+                      </a>
+                    )}
+                    <p className="mt-1 truncate text-body-sm text-fg-muted">{doc.name}</p>
+                  </div>
+                ))}
+              </div>
+              <p className="mt-3 text-body-sm text-fg-subtle">
+                Links expire in five minutes. Opening them is recorded against your account.
+              </p>
+            </div>
+          )}
         </Card>
 
         {/* ----------------------------------------------------------- roles */}
