@@ -3,7 +3,25 @@ import { cva, type VariantProps } from "class-variance-authority";
 
 import { cn } from "@/lib/utils";
 
-const cardVariants = cva("bg-surface border border-border-subtle", {
+/**
+ * min-w-0 is load-bearing, not cosmetic.
+ *
+ * A card is almost always a flex or grid child, and both default those
+ * children to min-width:auto — meaning the card refuses to be narrower than
+ * its widest content. So a card containing an 880px table inside an
+ * overflow-x-auto wrapper does not let that wrapper scroll: it grows to 912px
+ * instead, drags the document with it, and the whole page scrolls sideways on
+ * a phone.
+ *
+ * Measured on /admin/users at 393px before this: document 909px, with the
+ * table reported at right=929. And on /admin, two queue cards each 513px wide
+ * in a 361px column. It is the single cause behind "the site is not mobile
+ * responsive", reported many times and misdiagnosed by me twice.
+ *
+ * Added to the base rather than to each usage, because the next card someone
+ * writes will have the same problem and no reason to suspect it.
+ */
+const cardVariants = cva("min-w-0 bg-surface border border-border-subtle", {
   variants: {
     elevation: {
       flat: "shadow-none",
