@@ -114,7 +114,30 @@ export function DocumentUploader({
 
     const supabase = createClient();
     const extension = file.name.split(".").pop()?.toLowerCase() ?? "jpg";
-    const path = `${folder}/${slot}.${extension}`;
+
+    /**
+     * A fresh name every time, and NO upsert.
+     *
+     * This wrote a fixed "<slot>.<ext>" with upsert:true, and every upload by
+     * an ordinary guest came back as "new row violates row-level security
+     * policy". The policy was not the problem. An upsert must first establish
+     * whether the object is already there, and establishing that is a READ —
+     * and identity-docs grants the owner no read at all. That is deliberate:
+     * the bucket is write-only so a stolen session cannot pull down somebody's
+     * passport scan. So the upload asked for the one permission the design
+     * exists to withhold.
+     *
+     * It appeared to work during development only because the account testing
+     * it was admin_super, and the admin read policy satisfied that check.
+     * Every real host would have hit this. Verified both ways against the
+     * live project: with upsert, 403; same user, same folder, fresh name and
+     * no upsert, 200.
+     *
+     * A unique name needs no such check. The previous file is cleaned up
+     * below on a best-effort basis.
+     */
+    const path = `${folder}/${slot}-${crypto.randomUUID()}.${extension}`;
+    const previous = uploadedPath;
 
     /**
      * NOT re-encoded, unlike property photos.
@@ -126,13 +149,26 @@ export function DocumentUploader({
      */
     const { error: uploadError } = await supabase.storage
       .from("identity-docs")
-      .upload(path, file, { upsert: true, contentType: file.type });
+      .upload(path, file, { contentType: file.type });
 
     setBusy(false);
 
     if (uploadError) {
       toast.error(`${label} did not upload`, { description: uploadError.message });
       return;
+    }
+
+    /**
+     * Remove the file this one replaces, best effort.
+     *
+     * Unique names mean a re-upload no longer overwrites, so without this a
+     * host who photographs their ID three times leaves two orphans in a
+     * private bucket nobody will ever look in. If the delete is refused the
+     * upload still stands — a stray object is untidy, not a failure, and is
+     * not worth telling somebody their document did not upload over.
+     */
+    if (previous && previous !== path) {
+      void supabase.storage.from("identity-docs").remove([previous]);
     }
 
     /**
