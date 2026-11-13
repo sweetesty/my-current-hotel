@@ -58,6 +58,15 @@ export const AboutYouSchema = z.object({
   businessName: z.string().trim().optional(),
   taxId: z.string().trim().optional(),
   bio: z.string().trim().max(500).optional(),
+  /**
+   * Languages the host can deal with a guest in.
+   *
+   * Asked because Booking.com asks it and we did not — but with a list that
+   * works here. Theirs is English, French, Italian, Russian and Spanish,
+   * which is close to useless in Lagos. Optional: a host who skips it is
+   * not blocked, they simply tell a guest less.
+   */
+  languages: z.array(z.string().trim().min(2).max(40)).max(12).optional(),
 });
 
 /**

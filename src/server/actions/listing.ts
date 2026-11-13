@@ -68,6 +68,33 @@ export async function submitListingAction(draft: Draft): Promise<SubmitListingRe
   const supabase = await createClient();
 
   /**
+   * The person-level answers, onto the profile.
+   *
+   * create_listing_from_draft ignores the aboutYou block entirely — it
+   * writes the property and nothing else — so the languages a host just
+   * picked would have gone nowhere, and the phone they typed would be asked
+   * for again on their next listing. A field that does not persist is worse
+   * than no field: it takes someone's time and returns nothing.
+   *
+   * Deliberately not fatal. A profile that failed to update is recoverable
+   * from settings; a listing discarded over it is not.
+   */
+  if (parsed.data.aboutYou) {
+    const { error: profileError } = await supabase
+      .from("profiles")
+      .update({
+        languages: parsed.data.aboutYou.languages ?? [],
+        phone_e164: parsed.data.aboutYou.phone ?? undefined,
+        country_code: parsed.data.aboutYou.countryCode ?? undefined,
+      })
+      .eq("id", session.userId);
+
+    if (profileError) {
+      console.error("submitListingAction / profile:", profileError.message);
+    }
+  }
+
+  /**
    * The identity documents, BEFORE anything else.
    *
    * They used to be submitted further down, after the host role was granted.

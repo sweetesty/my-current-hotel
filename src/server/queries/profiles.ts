@@ -69,6 +69,12 @@ function toPublicUser(row: any): User {
     memberSince: row.member_since ?? "",
     isSuperhost: row.is_superhost ?? false,
     responseRatePct: row.response_rate_pct ?? undefined,
+    /**
+     * The listing page has rendered a "Speaks" row for host.languages all
+     * along, and nothing ever populated it — so the block was dead and the
+     * question was never asked. Both halves exist now.
+     */
+    languages: (row.languages as string[] | null)?.length ? (row.languages as string[]) : undefined,
     responseTimeMins: row.response_time_mins ?? undefined,
   } as User;
 }
@@ -79,7 +85,7 @@ export const getPublicProfile = cache(async (userId: string): Promise<User | nul
 
   const { data, error } = await supabase
     .from("public_profiles")
-    .select("id, display_name, avatar_path, bio, is_superhost, member_since, country_code, city, response_rate_pct, response_time_mins, identity_status")
+    .select("id, display_name, avatar_path, bio, is_superhost, member_since, country_code, city, response_rate_pct, response_time_mins, identity_status, languages")
     .eq("id", userId)
     .maybeSingle();
 
@@ -96,7 +102,7 @@ export const getPublicProfiles = cache(async (userIds: string[]): Promise<Record
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("public_profiles")
-    .select("id, display_name, avatar_path, bio, is_superhost, member_since, country_code, city, response_rate_pct, response_time_mins, identity_status")
+    .select("id, display_name, avatar_path, bio, is_superhost, member_since, country_code, city, response_rate_pct, response_time_mins, identity_status, languages")
     .in("id", [...new Set(userIds)]);
 
   if (error) throw new Error(`getPublicProfiles: ${error.message}`);

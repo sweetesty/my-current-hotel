@@ -2035,6 +2035,7 @@ export type Database = {
           id: string
           identity_status: Database["public"]["Enums"]["verification_status"]
           is_superhost: boolean
+          languages: string[]
           marketing_opt_in: boolean
           member_since: string
           phone_e164: string | null
@@ -2062,6 +2063,7 @@ export type Database = {
           id: string
           identity_status?: Database["public"]["Enums"]["verification_status"]
           is_superhost?: boolean
+          languages?: string[]
           marketing_opt_in?: boolean
           member_since?: string
           phone_e164?: string | null
@@ -2089,6 +2091,7 @@ export type Database = {
           id?: string
           identity_status?: Database["public"]["Enums"]["verification_status"]
           is_superhost?: boolean
+          languages?: string[]
           marketing_opt_in?: boolean
           member_since?: string
           phone_e164?: string | null
@@ -3845,6 +3848,7 @@ export type Database = {
             | Database["public"]["Enums"]["verification_status"]
             | null
           is_superhost: boolean | null
+          languages: string[] | null
           member_since: string | null
           response_rate_pct: number | null
           response_time_mins: number | null
@@ -3860,6 +3864,7 @@ export type Database = {
             | Database["public"]["Enums"]["verification_status"]
             | null
           is_superhost?: boolean | null
+          languages?: string[] | null
           member_since?: string | null
           response_rate_pct?: number | null
           response_time_mins?: number | null
@@ -3875,6 +3880,7 @@ export type Database = {
             | Database["public"]["Enums"]["verification_status"]
             | null
           is_superhost?: boolean | null
+          languages?: string[] | null
           member_since?: string | null
           response_rate_pct?: number | null
           response_time_mins?: number | null

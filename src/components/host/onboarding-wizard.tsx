@@ -586,6 +586,66 @@ function AboutYouStep({ draft, patch, errors }: BodyProps) {
               placeholder="How long you've hosted, what you're like to deal with, how quickly you reply…"
             />
           </Field>
+
+          {/*
+            * What language can a guest reach you in?
+            *
+            * Booking.com asks this and we did not. Their list is English,
+            * French, Italian, Russian and Spanish — close to useless in
+            * Lagos, which makes this one of the easiest places to be better
+            * than them rather than level with them.
+            *
+            * Pidgin sits beside English on purpose. It is the common
+            * language of hospitality here, it is what a guest, a driver and
+            * a gateman will actually share, and no international platform
+            * lists it.
+            *
+            * Optional. A host who skips it is not blocked; they simply tell
+            * a guest less about themselves.
+            */}
+          <Field
+            label="What can guests speak to you in?"
+            htmlFor="languages"
+            hint="Optional. Pick every language you or your staff can handle a guest in."
+          >
+            <div className="flex flex-wrap gap-2">
+              {[
+                "English",
+                "Nigerian Pidgin",
+                "Hausa",
+                "Igbo",
+                "Yoruba",
+                "French",
+                "Arabic",
+                "Portuguese",
+              ].map((language) => {
+                const chosen = (v.languages ?? []).includes(language);
+
+                return (
+                  <button
+                    key={language}
+                    type="button"
+                    aria-pressed={chosen}
+                    onClick={() => {
+                      const next = new Set(v.languages ?? []);
+                      if (chosen) next.delete(language);
+                      else next.add(language);
+                      patch("aboutYou", { languages: [...next] });
+                    }}
+                    className={cn(
+                      "rounded-full border px-3.5 py-2 text-body-sm font-medium transition-colors",
+                      chosen
+                        ? "border-brand bg-brand text-brand-fg"
+                        : "border-border bg-surface text-fg hover:border-border-strong hover:bg-bg-subtle",
+                    )}
+                  >
+                    {chosen && <Check className="mr-1 inline size-3.5" aria-hidden />}
+                    {language}
+                  </button>
+                );
+              })}
+            </div>
+          </Field>
         </div>
       </Card>
     </>
@@ -1565,6 +1625,51 @@ function PricingStep({ draft, patch, errors }: BodyProps) {
               />
             </Field>
           </div>
+
+          {/*
+            * What those two numbers actually mean, in money.
+            *
+            * They were bare percentage boxes, so a host typed 8 without ever
+            * being told what a guest would pay or what it cost them. A
+            * discount is a promise to somebody; writing it as a sentence is
+            * the difference between setting a number and making a decision.
+            *
+            * Computed from the figures already entered — no new fields, and
+            * it disappears when there is no rate to compute against.
+            */}
+          {base > 0 && (
+            <ul className="mt-4 space-y-2 border-t border-border-subtle pt-4 text-body-sm">
+              {[
+                { nights: 7, label: "a week", pct: v.weeklyDiscountPct ?? 0 },
+                { nights: 28, label: "a month", pct: v.monthlyDiscountPct ?? 0 },
+              ]
+                .filter((plan) => plan.pct > 0)
+                .map((plan) => {
+                  const perNight = Math.round(base * (1 - plan.pct / 100));
+                  const saved = (base - perNight) * plan.nights;
+
+                  return (
+                    <li key={plan.nights} className="flex gap-2 text-fg-muted">
+                      <Check className="mt-0.5 size-3.5 shrink-0 text-success-fg" aria-hidden />
+                      <span>
+                        Someone staying {plan.label} pays{" "}
+                        <strong className="text-fg tnum">{formatMoney(perNight, currency)}</strong> a
+                        night instead of{" "}
+                        <span className="tnum">{formatMoney(base, currency)}</span> — they save{" "}
+                        <span className="tnum">{formatMoney(saved, currency)}</span> over{" "}
+                        {plan.nights} nights, and so do you.
+                      </span>
+                    </li>
+                  );
+                })}
+
+              {(v.weeklyDiscountPct ?? 0) === 0 && (v.monthlyDiscountPct ?? 0) === 0 && (
+                <li className="text-fg-subtle">
+                  No long-stay discount. Every night costs the same, however long somebody stays.
+                </li>
+              )}
+            </ul>
+          )}
         </div>
       </Card>
 
