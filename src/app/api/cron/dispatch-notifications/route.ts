@@ -71,3 +71,16 @@ export async function GET(request: NextRequest) {
 
   return NextResponse.json(result, { status: result.ok ? 200 : 503 });
 }
+
+/**
+ * POST, for the database's scheduler.
+ *
+ * pg_net offers http_get and http_post; the job uses http_post because that
+ * is what carries an Authorization header cleanly. This route exported only
+ * GET, so every scheduled call came back 405 and the outbox kept filling —
+ * the second reason notifications were not sending, hiding behind the first.
+ *
+ * The same work either way: draining a queue is not a read, whatever the
+ * verb says.
+ */
+export const POST = GET;
