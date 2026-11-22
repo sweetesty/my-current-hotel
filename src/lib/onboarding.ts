@@ -9,18 +9,18 @@ import { z } from "zod";
  */
 
 export const STEPS = [
-  { key: "about-you", label: "About you", group: "Your details" },
-  { key: "verification", label: "Identity", group: "Your details" },
-  { key: "property-type", label: "Property type", group: "Your property" },
-  { key: "location", label: "Location", group: "Your property" },
-  { key: "capacity", label: "Rooms & capacity", group: "Your property" },
-  { key: "amenities", label: "Amenities", group: "Your property" },
-  { key: "photos", label: "Photos", group: "Your property" },
-  { key: "description", label: "Title & description", group: "Your property" },
-  { key: "pricing", label: "Pricing", group: "Going live" },
-  { key: "availability", label: "Availability", group: "Going live" },
-  { key: "payout", label: "Payout details", group: "Going live" },
-  { key: "review", label: "Review & submit", group: "Going live" },
+  { key: "about-you", label: "About you", group: "Step 1: Property details" },
+  { key: "property-type", label: "Property type", group: "Step 1: Property details" },
+  { key: "location", label: "Location & map", group: "Step 1: Property details" },
+  { key: "capacity", label: "Rooms & capacity", group: "Step 2: Units & layout" },
+  { key: "amenities", label: "Facilities & items", group: "Step 2: Units & layout" },
+  { key: "description", label: "Title & description", group: "Step 2: Units & layout" },
+  { key: "photos", label: "Photos", group: "Step 3: Photos" },
+  { key: "pricing", label: "Pricing & rate plans", group: "Step 4: Final steps" },
+  { key: "availability", label: "Rules & availability", group: "Step 4: Final steps" },
+  { key: "payout", label: "Payments & payouts", group: "Step 4: Final steps" },
+  { key: "verification", label: "Partner verification", group: "Step 4: Final steps" },
+  { key: "review", label: "Review & submit", group: "Step 4: Final steps" },
 ] as const;
 
 export type StepKey = (typeof STEPS)[number]["key"];
@@ -78,6 +78,17 @@ export const AboutYouSchema = z.object({
  * fields at once, so it cannot be expressed per-field.
  */
 const VerificationFields = z.object({
+  ownershipType: z.enum(["individual", "individual_business", "company"]).optional(),
+  beneficialOwners: z
+    .array(
+      z.object({
+        firstName: z.string().trim().min(1, "First name is required"),
+        lastName: z.string().trim().min(1, "Last name is required"),
+        dob: z.string().trim().min(4, "Date of birth is required"),
+        alternateNames: z.string().trim().optional(),
+      }),
+    )
+    .optional(),
   documentType: z.enum(["national_id", "passport", "drivers_licence", "voters_card"]),
   documentCountry: z.string().length(2),
   documentNumber: z.string().trim().min(4, "Enter the number exactly as printed"),
@@ -144,6 +155,8 @@ export const VerificationSchema = VerificationFields.superRefine((value, ctx) =>
 export const PropertyTypeSchema = z.object({
   propertyType: z.string().min(1, "Choose the kind of place you're listing"),
   category: z.enum(["entire_place", "private_room", "shared_room", "hotel"]),
+  unitCountType: z.enum(["single", "multiple"]).optional(),
+  numberOfProperties: z.number().int().min(1).max(500).optional(),
   isRegisteredBusiness: z.boolean(),
   registrationNumber: z.string().trim().optional(),
 });
@@ -160,17 +173,34 @@ export const LocationSchema = z.object({
   pinConfirmed: z.literal(true, { message: "Confirm the pin is in the right place" }),
 });
 
+export const BedroomBedConfigSchema = z.object({
+  bedroomIndex: z.number().int().min(1),
+  singleBeds: z.number().int().min(0).default(0),
+  doubleBeds: z.number().int().min(0).default(1),
+  kingBeds: z.number().int().min(0).default(0),
+  superKingBeds: z.number().int().min(0).default(0),
+  ensuite: z.boolean().default(false),
+});
+export type BedroomBedConfig = z.infer<typeof BedroomBedConfigSchema>;
+
 export const CapacitySchema = z.object({
   maxAdults: z.number().int().min(1).max(32),
+  excludeInfants: z.boolean().optional(),
   maxChildren: z.number().int().min(0).max(16),
+  cotsOffered: z.boolean().optional(),
   bedrooms: z.number().int().min(0).max(20),
   beds: z.number().int().min(1).max(40),
+  bedDetails: z.array(BedroomBedConfigSchema).optional(),
   bathrooms: z.number().min(0.5).max(20),
   sizeSqm: z.number().min(5).max(2000).optional(),
+  smokingAllowed: z.boolean().optional(),
   roomCount: z.number().int().min(1).max(500),
 });
 
 export const AmenitiesSchema = z.object({
+  breakfastOffered: z.enum(["yes", "no"]).optional(),
+  parkingAvailable: z.enum(["free", "paid", "no"]).optional(),
+  bathroomItems: z.array(z.string()).optional(),
   amenities: z.array(z.string()).min(5, "Pick at least 5 — listings with fewer convert poorly"),
   /**
    * Free text for what the curated list has no word for.
@@ -232,6 +262,12 @@ export const PricingFields = z.object({
   extraGuestAfter: z.number().int().positive().optional(),
   weeklyDiscountPct: z.number().int().min(0).max(60),
   monthlyDiscountPct: z.number().int().min(0).max(70),
+  firstBookingsDiscount20: z.boolean().optional(),
+  nonRefundableDiscountPct: z.number().int().min(0).max(30).optional(),
+  nonRefundableEnabled: z.boolean().optional(),
+  weeklyRatePlanEnabled: z.boolean().optional(),
+  occupancyPricing1GuestDiscountPct: z.number().int().min(0).max(40).optional(),
+  childrenStayFree: z.boolean().optional(),
 });
 
 export const PricingSchema = PricingFields.refine(
@@ -246,7 +282,13 @@ export const AvailabilitySchema = z.object({
   bookingWindowDays: z.number().int().min(30).max(730),
   bookingMode: z.enum(["instant", "request"]),
   checkInFrom: z.string().min(1),
+  checkInUntil: z.string().optional(),
+  checkOutFrom: z.string().optional(),
   checkOutBy: z.string().min(1),
+  smokingAllowed: z.boolean().optional(),
+  childrenAllowed: z.boolean().optional(),
+  partiesAllowed: z.boolean().optional(),
+  petsAllowed: z.enum(["yes", "upon_request", "no"]).optional(),
   cancellationTier: z.enum(["flexible", "moderate", "firm", "strict"]),
 });
 
@@ -265,16 +307,17 @@ export const AvailabilitySchema = z.object({
  */
 /** The fields alone, so DraftSchema can call .partial() on them. */
 const PayoutFields = z.object({
-    method: z.enum(["bank_transfer", "mobile_money"]),
-    accountName: z.string().trim().min(3, "Enter the account holder's name").optional(),
-    bankCode: z.string().min(1, "Choose your bank").optional(),
-    accountNumber: z
-      .string()
-      .trim()
-      .regex(/^\d{10}$/, "Nigerian account numbers are 10 digits")
-      .optional(),
-    currency: z.string().length(3),
-    confirmOwnership: z.literal(true).optional(),
+  paymentCollection: z.enum(["online", "at_property"]).optional(),
+  method: z.enum(["bank_transfer", "mobile_money"]),
+  accountName: z.string().trim().min(3, "Enter the account holder's name").optional(),
+  bankCode: z.string().min(1, "Choose your bank").optional(),
+  accountNumber: z
+    .string()
+    .trim()
+    .regex(/^\d{10}$/, "Nigerian account numbers are 10 digits")
+    .optional(),
+  currency: z.string().length(3),
+  confirmOwnership: z.literal(true).optional(),
   alreadyOnFile: z.literal(true).optional(),
 });
 

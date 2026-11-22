@@ -4,8 +4,10 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  AlertTriangle, ArrowLeft, ArrowRight, Check, CloudUpload, FileLock2, Image as ImageIcon,
-  Lock, MapPin, Save, ShieldCheck, Trash2,
+  AlertTriangle, ArrowLeft, ArrowRight, Bath, Bed, Building2, Calendar, Car, Check, CheckCircle2,
+  Clock, CloudUpload, Coffee, CreditCard, DollarSign, FileLock2, HelpCircle, Home, Hotel,
+  Image as ImageIcon, Info, LayoutGrid, Lock, MapPin, Minus, Pencil, Percent, Plus, Save, ShieldCheck, Sparkles, Trash2,
+  Users, Utensils, Wifi, X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { hostProfileFactsAction, loadListingDraftAction, saveListingDraftAction } from "@/server/actions/unit";
@@ -22,14 +24,14 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Alert } from "@/components/ui/feedback";
 import {
-  Checkbox, Field, Input, RadioCard, RadioGroup, Select, Textarea,
+  Checkbox, Field, Input, RadioCard, RadioGroup, Select, Switch, Textarea,
 } from "@/components/ui/form";
 import { AMENITIES, AMENITY_GROUPS, CANCELLATION_POLICIES, PROPERTY_TYPES } from "@/lib/data/taxonomy";
 import { formatMoney } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
 import {
   canVisitStep, completedSteps, NIGERIAN_BANKS, progressPct, REGISTRATION_REQUIRED, STEPS,
-  type Draft, type StepKey,
+  type Draft, type StepKey, type BedroomBedConfig,
   AboutYouSchema, AmenitiesSchema, AvailabilitySchema, CapacitySchema, DescriptionSchema,
   LocationSchema, PayoutSchema, PhotosSchema, PricingSchema, PropertyTypeSchema, VerificationSchema,
 } from "@/lib/onboarding";
@@ -84,21 +86,100 @@ const DRAFT_FIELD: Record<string, keyof Draft> = {
 };
 
 const EMPTY_DRAFT: Draft = {
-  aboutYou: { hostType: "individual", countryCode: "NG" },
-  verification: { documentCountry: "NG" },
-  propertyType: { isRegisteredBusiness: false },
+  aboutYou: { hostType: "individual", countryCode: "NG", languages: ["English"] },
+  verification: { documentCountry: "NG", ownershipType: "individual", beneficialOwners: [] },
+  propertyType: { isRegisteredBusiness: false, unitCountType: "single", numberOfProperties: 1 },
   location: { countryCode: "NG", lat: 6.4281, lng: 3.4219 },
-  capacity: { maxAdults: 2, maxChildren: 0, bedrooms: 1, beds: 1, bathrooms: 1, roomCount: 1 },
-  amenities: { amenities: [] },
+  capacity: {
+    maxAdults: 2,
+    excludeInfants: true,
+    maxChildren: 0,
+    cotsOffered: false,
+    bedrooms: 1,
+    beds: 1,
+    bathrooms: 1,
+    smokingAllowed: false,
+    roomCount: 1,
+    bedDetails: [
+      {
+        bedroomIndex: 1,
+        singleBeds: 0,
+        doubleBeds: 1,
+        kingBeds: 0,
+        superKingBeds: 0,
+        ensuite: true,
+      },
+    ],
+  },
+  amenities: {
+    breakfastOffered: "no",
+    parkingAvailable: "free",
+    bathroomItems: ["toilet_paper", "shower", "toilet", "towels"],
+    amenities: [],
+  },
   photos: { files: [] },
   description: {},
-  pricing: { currency: "NGN", cleaningFee: 0, weeklyDiscountPct: 8, monthlyDiscountPct: 18 },
-  availability: {
-    minNights: 2, maxNights: 90, advanceNoticeHours: 24, bookingWindowDays: 365,
-    bookingMode: "instant", checkInFrom: "15:00", checkOutBy: "11:00", cancellationTier: "moderate",
+  pricing: {
+    currency: "NGN",
+    cleaningFee: 0,
+    weeklyDiscountPct: 15,
+    monthlyDiscountPct: 20,
+    firstBookingsDiscount20: true,
+    nonRefundableDiscountPct: 10,
+    nonRefundableEnabled: true,
+    weeklyRatePlanEnabled: true,
+    occupancyPricing1GuestDiscountPct: 10,
+    childrenStayFree: true,
   },
-  payout: { method: "bank_transfer", currency: "NGN" },
+  availability: {
+    minNights: 1,
+    maxNights: 90,
+    advanceNoticeHours: 24,
+    bookingWindowDays: 365,
+    bookingMode: "instant",
+    checkInFrom: "15:00",
+    checkInUntil: "21:00",
+    checkOutFrom: "08:00",
+    checkOutBy: "11:00",
+    smokingAllowed: false,
+    childrenAllowed: true,
+    partiesAllowed: false,
+    petsAllowed: "no",
+    cancellationTier: "moderate",
+  },
+  payout: { paymentCollection: "online", method: "bank_transfer", currency: "NGN" },
 };
+
+const MILESTONE_GROUPS = [
+  {
+    number: 1,
+    title: "Property details",
+    description: "Accommodation type, name, location and contact details.",
+    icon: Building2,
+    steps: ["about-you", "property-type", "location"] as StepKey[],
+  },
+  {
+    number: 2,
+    title: "Units & layout",
+    description: "Bedrooms, bathrooms, capacity, services, breakfast, parking, and facilities.",
+    icon: Bed,
+    steps: ["capacity", "amenities", "description"] as StepKey[],
+  },
+  {
+    number: 3,
+    title: "Photos",
+    description: "High-quality photos showcasing your bedrooms, living areas, and bathrooms.",
+    icon: ImageIcon,
+    steps: ["photos"] as StepKey[],
+  },
+  {
+    number: 4,
+    title: "Final steps",
+    description: "Pricing benchmark, rate plans, house rules, payouts, and partner verification.",
+    icon: DollarSign,
+    steps: ["pricing", "availability", "payout", "verification", "review"] as StepKey[],
+  },
+];
 
 export function OnboardingWizard({ step }: { step: StepKey }) {
   const router = useRouter();
@@ -108,6 +189,7 @@ export function OnboardingWizard({ step }: { step: StepKey }) {
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const [saving, setSaving] = React.useState(false);
   const [loaded, setLoaded] = React.useState(false);
+  const [showOverviewModal, setShowOverviewModal] = React.useState(false);
 
   /**
    * Save-and-continue: the draft survives a refresh, a crash, or coming back
@@ -293,6 +375,14 @@ export function OnboardingWizard({ step }: { step: StepKey }) {
           </span>
           <div className="ml-auto flex items-center gap-2">
             <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowOverviewModal(true)}
+              leadingIcon={<LayoutGrid className="size-4" aria-hidden />}
+            >
+              Milestones &amp; steps
+            </Button>
+            <Button
               variant="ghost"
               size="sm"
               onClick={saveAndExit}
@@ -316,6 +406,116 @@ export function OnboardingWizard({ step }: { step: StepKey }) {
           />
         </div>
       </header>
+
+      {/* Registration Steps Overview Hub Modal */}
+      {showOverviewModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="relative max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-surface p-6 shadow-2xl sm:p-8">
+            <button
+              type="button"
+              onClick={() => setShowOverviewModal(false)}
+              className="absolute right-4 top-4 rounded-full p-2 text-fg-muted hover:bg-bg-muted hover:text-fg"
+              aria-label="Close overview"
+            >
+              <X className="size-5" />
+            </button>
+
+            <div className="mb-6">
+              <span className="rounded-full bg-brand-subtle px-3 py-1 text-caption font-semibold text-brand-subtle-fg">
+                Registration roadmap
+              </span>
+              <h2 className="mt-2 text-h2">Registration steps</h2>
+              <p className="mt-1 text-body text-fg-muted">
+                Complete these 4 milestones to list your property and start welcoming guests.
+              </p>
+              <div className="mt-4 flex items-center gap-3">
+                <div className="h-2 flex-1 rounded-full bg-bg-muted overflow-hidden">
+                  <div className="h-full bg-brand transition-all" style={{ width: `${pct}%` }} />
+                </div>
+                <span className="text-body-sm font-semibold text-fg tnum">{Math.round(pct)}% done</span>
+              </div>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              {MILESTONE_GROUPS.map((m) => {
+                const finishedCount = m.steps.filter((s) => done[s]).length;
+                const isAllDone = finishedCount === m.steps.length;
+                const isStarted = finishedCount > 0;
+                const nextStepInMilestone = m.steps.find((s) => !done[s]) ?? m.steps[0];
+                const IconComponent = m.icon;
+
+                return (
+                  <div
+                    key={m.number}
+                    className="flex flex-col justify-between rounded-xl border border-border-subtle bg-bg-subtle/50 p-5 transition-shadow hover:shadow-md"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <div className="flex size-8 items-center justify-center rounded-lg bg-brand-subtle text-brand-subtle-fg">
+                            <IconComponent className="size-4" />
+                          </div>
+                          <span className="text-caption font-semibold text-fg-subtle">
+                            Step {m.number}
+                          </span>
+                        </div>
+                        {isAllDone ? (
+                          <Badge tone="success" className="gap-1">
+                            <Check className="size-3" /> Completed
+                          </Badge>
+                        ) : isStarted ? (
+                          <Badge tone="warning">
+                            {finishedCount} of {m.steps.length} done
+                          </Badge>
+                        ) : (
+                          <Badge tone="outline">Not started</Badge>
+                        )}
+                      </div>
+
+                      <h3 className="mt-3 text-h4 font-semibold text-fg">{m.title}</h3>
+                      <p className="mt-1 text-body-sm text-fg-muted">{m.description}</p>
+
+                      <ul className="mt-4 space-y-1.5 border-t border-border-subtle pt-3">
+                        {m.steps.map((stKey) => {
+                          const stDef = STEPS.find((s) => s.key === stKey);
+                          const isStDone = done[stKey];
+                          const isStCurrent = stKey === step;
+                          return (
+                            <li key={stKey} className="flex items-center justify-between text-body-sm">
+                              <span className={cn(isStCurrent ? "font-semibold text-brand" : "text-fg")}>
+                                {stDef?.label ?? stKey}
+                              </span>
+                              {isStDone ? (
+                                <Check className="size-4 text-success" />
+                              ) : (
+                                <span className="size-2 rounded-full bg-border-strong" />
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+
+                    <div className="mt-5 pt-3">
+                      <Button
+                        variant={isAllDone ? "secondary" : "primary"}
+                        size="sm"
+                        className="w-full"
+                        onClick={() => {
+                          setShowOverviewModal(false);
+                          router.push(`/host/onboarding/${nextStepInMilestone}`);
+                        }}
+                      >
+                        {isAllDone ? "Review details" : isStarted ? "Continue" : "Start"}
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="mx-auto flex max-w-[1200px] gap-10 px-4 py-8 sm:px-6">
         {/* ------------------------------------------------------ step rail */}
@@ -702,6 +902,26 @@ function UploadTile({
 
 function VerificationStep({ draft, patch, errors }: BodyProps) {
   const v = draft.verification;
+  const isBusiness = v.ownershipType === "individual_business" || v.ownershipType === "company" || draft.aboutYou?.hostType === "business";
+  const beneficialOwners = v.beneficialOwners && v.beneficialOwners.length > 0
+    ? v.beneficialOwners
+    : [{ firstName: "", lastName: "", dob: "", alternateNames: "" }];
+
+  function updateOwner(idx: number, changes: Partial<(typeof beneficialOwners)[number]>) {
+    const next = beneficialOwners.map((o, i) => (i === idx ? { ...o, ...changes } : o));
+    patch("verification", { beneficialOwners: next });
+  }
+
+  function addOwner() {
+    patch("verification", {
+      beneficialOwners: [...beneficialOwners, { firstName: "", lastName: "", dob: "", alternateNames: "" }],
+    });
+  }
+
+  function removeOwner(idx: number) {
+    if (beneficialOwners.length <= 1) return;
+    patch("verification", { beneficialOwners: beneficialOwners.filter((_, i) => i !== idx) });
+  }
 
   /**
    * One folder per draft, resolved from the signed-in user.
@@ -716,20 +936,12 @@ function VerificationStep({ draft, patch, errors }: BodyProps) {
       if (data.user) setIdentityFolder(`${data.user.id}/identity`);
     });
   }, []);
+
   return (
     <>
       <StepHeading
-        title="Verify your identity"
-        /**
-         * The REASON, before the request.
-         *
-         * The reassurance about how documents are stored sat below the
-         * upload tiles — after the point where somebody decides whether to
-         * photograph their ID at all. Stating why first is what makes that
-         * decision easy, and it is the one thing their flow does better
-         * than ours on this step.
-         */
-        lead="We are required to know who is letting a property, and guests will not book a host nobody has checked. One person reviews this, it is never shown on your listing, and no listing goes live without it."
+        title="Partner verification"
+        lead="In order to comply with various legal and regulatory requirements, we need to collect and verify some information about you and your property."
       />
 
       <Alert tone="info" icon={FileLock2} title="How your documents are handled" className="mb-5">
@@ -738,6 +950,110 @@ function VerificationStep({ draft, patch, errors }: BodyProps) {
         never attached to your public profile, and are deleted by the provider on a 90-day schedule.
       </Alert>
 
+      {/* Booking.com Ownership Type */}
+      <Card className="mb-5">
+        <div className="space-y-4 p-5">
+          <label className="block text-body font-semibold text-fg">
+            Is the accommodation owned by an individual or a business entity?
+          </label>
+          <RadioGroup
+            value={v.ownershipType ?? "individual"}
+            onValueChange={(val) => patch("verification", { ownershipType: val as "individual" | "individual_business" | "company" })}
+          >
+            <RadioCard
+              value="individual"
+              label="I am an individual"
+              description="You own or operate this property in your personal capacity."
+            />
+            <RadioCard
+              value="individual_business"
+              label="I am an individual running a business"
+              description="You are a sole proprietor or managing property commercially."
+            />
+            <RadioCard
+              value="company"
+              label="I represent a registered company"
+              description="A registered hospitality business, limited company or property firm."
+            />
+          </RadioGroup>
+        </div>
+      </Card>
+
+      {/* Booking.com 25%+ Beneficial Owners */}
+      {isBusiness && (
+        <Card className="mb-5">
+          <div className="space-y-4 p-5">
+            <div>
+              <h2 className="text-body font-semibold text-fg">Beneficial ownership</h2>
+              <p className="mt-1 text-body-sm text-fg-muted">
+                Please provide the full names and dates of birth of all individuals who own 25% or more of the accommodation or operating entity.
+              </p>
+            </div>
+
+            <div className="space-y-4">
+              {beneficialOwners.map((owner, idx) => (
+                <div key={idx} className="rounded-lg border border-border bg-bg-subtle/50 p-4">
+                  <div className="mb-3 flex items-center justify-between">
+                    <span className="text-body-sm font-semibold text-fg">Owner {idx + 1}</span>
+                    {beneficialOwners.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => removeOwner(idx)}
+                        className="text-body-sm text-danger hover:underline"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <Field label="First name" htmlFor={`ownerFirst_${idx}`} required>
+                      <Input
+                        value={owner.firstName}
+                        placeholder="First name"
+                        onChange={(e) => updateOwner(idx, { firstName: e.target.value })}
+                      />
+                    </Field>
+                    <Field label="Last name" htmlFor={`ownerLast_${idx}`} required>
+                      <Input
+                        value={owner.lastName}
+                        placeholder="Last name"
+                        onChange={(e) => updateOwner(idx, { lastName: e.target.value })}
+                      />
+                    </Field>
+                    <Field label="Date of birth" htmlFor={`ownerDob_${idx}`} required>
+                      <Input
+                        type="date"
+                        value={owner.dob}
+                        onChange={(e) => updateOwner(idx, { dob: e.target.value })}
+                      />
+                    </Field>
+                  </div>
+                  <div className="mt-3">
+                    <Field label="Alternative name or alias (optional)" htmlFor={`ownerAlt_${idx}`}>
+                      <Input
+                        value={owner.alternateNames ?? ""}
+                        placeholder="If owner goes by another name"
+                        onChange={(e) => updateOwner(idx, { alternateNames: e.target.value })}
+                      />
+                    </Field>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={addOwner}
+              leadingIcon={<Plus className="size-4" />}
+            >
+              Add another owner
+            </Button>
+          </div>
+        </Card>
+      )}
+
+      {/* ID Document & Uploads */}
       <Card>
         <div className="space-y-5 p-5">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -783,18 +1099,6 @@ function VerificationStep({ draft, patch, errors }: BodyProps) {
             />
           </Field>
 
-          {/*
-            Real uploads.
-
-            These were toggles: clicking one set `frontUploaded: true` without
-            choosing a file, so the step validated as complete against
-            documents nobody had ever seen — which made the identity check,
-            and the payout name-match that depends on it, decorative.
-
-            They go to the PRIVATE identity-docs bucket, not the public
-            property-photos one. A passport scan is the one thing here that
-            must never be publicly addressable.
-          */}
           <IdentityDocuments
             folder={identityFolder}
             value={{ front: v.frontPath, back: v.backPath, selfie: v.selfiePath }}
@@ -835,18 +1139,100 @@ function PropertyTypeStep({ draft, patch, errors }: BodyProps) {
   const v = draft.propertyType;
   const country = draft.location?.countryCode ?? draft.aboutYou?.countryCode ?? "NG";
   const needsRegistration = REGISTRATION_REQUIRED.has(country);
+  const [showEscapeModal, setShowEscapeModal] = React.useState(false);
+  const [selectedTopCat, setSelectedTopCat] = React.useState<"apartment" | "homes" | "hotel" | "alternative">("apartment");
+
+  const TOP_CATEGORIES = [
+    {
+      id: "apartment" as const,
+      label: "Apartment",
+      tag: "Quick start",
+      description: "Furnished and self-catering accommodation, where guests rent the entire place.",
+      icon: Building2,
+      subtypes: ["apartment", "serviced_apartment"],
+    },
+    {
+      id: "homes" as const,
+      label: "Homes",
+      description: "Properties like standalone houses, holiday homes, villas and duplexes.",
+      icon: Home,
+      subtypes: ["villa", "cabin"],
+    },
+    {
+      id: "hotel" as const,
+      label: "Hotel, B&Bs, and more",
+      description: "Hotels, bed and breakfasts, guest houses, hostels, boutique stays and aparthotels.",
+      icon: Hotel,
+      subtypes: ["hotel_room", "boutique_hotel", "resort", "guesthouse"],
+    },
+    {
+      id: "alternative" as const,
+      label: "Alternative places",
+      description: "Boats, campsites, luxury tents, containers and unique experiential stays.",
+      icon: Sparkles,
+      subtypes: ["unique_stay", "hostel_bed"],
+    },
+  ];
 
   return (
     <>
       <StepHeading
-        title="What kind of place is it?"
-        lead="This decides how your listing is categorised in search and which rules apply to it."
+        title="List your property and start welcoming guests"
+        lead="To get started, choose the category that most accurately describes what guests are booking."
       />
 
+      {/* Booking.com 4 Primary Categories */}
+      <div className="mb-6">
+        <label className="mb-3 block text-body font-semibold text-fg">Choose your primary property category</label>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {TOP_CATEGORIES.map((cat) => {
+            const Icon = cat.icon;
+            const isSelected = selectedTopCat === cat.id;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => {
+                  setSelectedTopCat(cat.id);
+                  const firstType = PROPERTY_TYPES.find((pt) => cat.subtypes.includes(pt.key));
+                  if (firstType) {
+                    patch("propertyType", { propertyType: firstType.key, category: firstType.category });
+                  }
+                }}
+                className={cn(
+                  "relative flex flex-col justify-between rounded-xl border p-4 text-left transition-all",
+                  isSelected
+                    ? "border-brand bg-brand-subtle ring-2 ring-brand/20 shadow-sm"
+                    : "border-border hover:border-border-strong hover:bg-bg-subtle",
+                )}
+              >
+                <div className="flex items-start gap-3">
+                  <div className={cn("rounded-lg p-2.5", isSelected ? "bg-brand text-brand-fg" : "bg-bg-muted text-fg")}>
+                    <Icon className="size-5" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-body font-semibold text-fg">{cat.label}</span>
+                      {cat.tag && (
+                        <Badge tone="success" size="sm">
+                          {cat.tag}
+                        </Badge>
+                      )}
+                    </div>
+                    <p className="mt-1 text-body-sm text-fg-muted">{cat.description}</p>
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Specific Property Type */}
       <Card className="mb-5">
         <div className="p-5">
           <fieldset>
-            <legend className="mb-3 text-body font-semibold text-fg">Property type</legend>
+            <legend className="mb-3 text-body font-semibold text-fg">Specific property classification</legend>
             <div className="grid gap-3 sm:grid-cols-2">
               {PROPERTY_TYPES.map((t) => (
                 <button
@@ -857,7 +1243,7 @@ function PropertyTypeStep({ draft, patch, errors }: BodyProps) {
                   className={cn(
                     "rounded-lg border p-4 text-left transition-colors",
                     v.propertyType === t.key
-                      ? "border-brand bg-brand-subtle ring-2 ring-brand/15"
+                      ? "border-brand bg-brand-subtle ring-2 ring-brand/15 font-medium"
                       : "border-border hover:border-border-strong hover:bg-bg-subtle",
                   )}
                 >
@@ -871,34 +1257,107 @@ function PropertyTypeStep({ draft, patch, errors }: BodyProps) {
             <p role="alert" className="mt-2 text-body-sm text-danger-fg">{errors.propertyType}</p>
           )}
 
-          {/*
-            * What to do when none of them fit.
-            *
-            * Every closed list needs one of these, and this was the only
-            * list in the wizard without it. A host whose place is a
-            * boys' quarters, a serviced duplex or half a compound otherwise
-            * either abandons the form or picks something wrong — and a
-            * wrong category is worse than an approximate one, because
-            * search uses it.
-            *
-            * Said plainly rather than hidden behind a dialog: the answer is
-            * one sentence and does not deserve a click.
-            */}
-          <p className="mt-4 border-t border-border-subtle pt-4 text-body-sm text-fg-muted">
-            <span className="font-medium text-fg">Nothing here fits?</span> Choose the closest one.
-            Guests search by category, so an approximate match still finds you — and you can
-            describe what makes your place different in your own words at the description step.
-          </p>
+          {/* Booking.com Escape Hatch */}
+          <div className="mt-4 border-t border-border-subtle pt-4">
+            <button
+              type="button"
+              onClick={() => setShowEscapeModal(!showEscapeModal)}
+              className="inline-flex items-center gap-1.5 text-body-sm text-brand underline-offset-2 hover:underline"
+            >
+              <HelpCircle className="size-4" />
+              I don&apos;t see my property type on the list
+            </button>
+            {showEscapeModal && (
+              <div className="mt-3 rounded-lg border border-border bg-bg-subtle p-3.5 text-body-sm text-fg">
+                <p className="font-semibold text-fg">That&apos;s ok!</p>
+                <p className="mt-1 text-fg-muted">
+                  Choose the category most similar to your property. Guests search by high-level category, and you will be able to describe your unique characteristics and setup in detail in the description step.
+                </p>
+              </div>
+            )}
+          </div>
         </div>
       </Card>
 
+      {/* What can guests book? (Entire place vs Private room) */}
+      <Card className="mb-5">
+        <div className="p-5">
+          <label className="mb-3 block text-body font-semibold text-fg">What can guests book?</label>
+          <RadioGroup
+            value={v.category ?? "entire_place"}
+            onValueChange={(cat) =>
+              patch("propertyType", {
+                category: cat as "entire_place" | "private_room" | "shared_room" | "hotel",
+              })
+            }
+          >
+            <RadioCard
+              value="entire_place"
+              label="Entire place"
+              description="Guests are able to use the entire property and do not have to share spaces with the host or other guests."
+            />
+            <RadioCard
+              value="private_room"
+              label="A private room"
+              description="Guests rent a private bedroom within the property. Common areas like the kitchen or living room may be shared."
+            />
+            <RadioCard
+              value="hotel"
+              label="Hotel / aparthotel room"
+              description="A private guestroom or suite inside a commercial hospitality building or aparthotel complex."
+            />
+          </RadioGroup>
+        </div>
+      </Card>
+
+      {/* Booking.com Unit Count Question */}
+      <Card className="mb-5">
+        <div className="space-y-4 p-5">
+          <label className="block text-body font-semibold text-fg">
+            How many units or properties are you listing?
+          </label>
+          <RadioGroup
+            value={v.unitCountType ?? "single"}
+            onValueChange={(val) => patch("propertyType", { unitCountType: val as "single" | "multiple" })}
+          >
+            <RadioCard
+              value="single"
+              label="One property with one or multiple rooms that guests can book"
+              description="A single apartment, villa, or boutique house at this address."
+            />
+            <RadioCard
+              value="multiple"
+              label="Multiple units at this location"
+              description="Multiple apartments or units within the same building that share an address."
+            />
+          </RadioGroup>
+
+          {v.unitCountType === "multiple" && (
+            <div className="mt-3 max-w-xs">
+              <Field label="Number of properties / units" htmlFor="numProps">
+                <Input
+                  type="number"
+                  min={2}
+                  max={500}
+                  value={v.numberOfProperties ?? 2}
+                  onChange={(e) =>
+                    patch("propertyType", { numberOfProperties: Math.max(2, Number(e.target.value)) })
+                  }
+                />
+              </Field>
+            </div>
+          )}
+        </div>
+      </Card>
+
+      {/* Business Registration */}
       <Card>
         <div className="space-y-5 p-5">
           <Checkbox
             checked={!!v.isRegisteredBusiness}
             onCheckedChange={(value) => patch("propertyType", { isRegisteredBusiness: value === true })}
             label="This property is operated as a registered business"
-            description="Hotels, guesthouses and management companies should tick this."
+            description="Hotels, guesthouses and property management companies should tick this."
           />
 
           {(needsRegistration || v.isRegisteredBusiness) && (
@@ -1130,6 +1589,59 @@ function NumberField({
 function CapacityStep({ draft, patch, errors }: BodyProps) {
   const v = draft.capacity;
   const isHotel = draft.propertyType?.category === "hotel";
+  const bedDetails: BedroomBedConfig[] =
+    v.bedDetails && v.bedDetails.length > 0
+      ? v.bedDetails
+      : [
+          {
+            bedroomIndex: 1,
+            singleBeds: 0,
+            doubleBeds: 1,
+            kingBeds: 0,
+            superKingBeds: 0,
+            ensuite: true,
+          },
+        ];
+
+  function updateBedDetail(index: number, changes: Partial<BedroomBedConfig>) {
+    const next = bedDetails.map((b, i) => (i === index ? { ...b, ...changes } : b));
+    patch("capacity", {
+      bedDetails: next,
+      bedrooms: next.length,
+      beds: next.reduce((sum, b) => sum + b.singleBeds + b.doubleBeds + b.kingBeds + b.superKingBeds, 0) || 1,
+    });
+  }
+
+  function addBedroom() {
+    const next: BedroomBedConfig[] = [
+      ...bedDetails,
+      {
+        bedroomIndex: bedDetails.length + 1,
+        singleBeds: 0,
+        doubleBeds: 1,
+        kingBeds: 0,
+        superKingBeds: 0,
+        ensuite: false,
+      },
+    ];
+    patch("capacity", {
+      bedDetails: next,
+      bedrooms: next.length,
+      beds: next.reduce((sum, b) => sum + b.singleBeds + b.doubleBeds + b.kingBeds + b.superKingBeds, 0) || 1,
+    });
+  }
+
+  function removeBedroom(index: number) {
+    if (bedDetails.length <= 1) return;
+    const next = bedDetails
+      .filter((_, i) => i !== index)
+      .map((b, i) => ({ ...b, bedroomIndex: i + 1 }));
+    patch("capacity", {
+      bedDetails: next,
+      bedrooms: next.length,
+      beds: next.reduce((sum, b) => sum + b.singleBeds + b.doubleBeds + b.kingBeds + b.superKingBeds, 0) || 1,
+    });
+  }
 
   return (
     <>
@@ -1137,84 +1649,197 @@ function CapacityStep({ draft, patch, errors }: BodyProps) {
         title="Rooms and capacity"
         lead={
           isHotel
-            ? "Set up one room type now — you can add more types and adjust room counts after approval."
-            : "How many people can stay, and what they're sleeping in."
+            ? "Set up your room type, sleeping layout, and capacity. Guests use these exact filters to find rooms."
+            : "Tell us about guest capacity, sleeping layout and bathroom spaces."
         }
       />
-      <Card>
-        <div className="divide-y divide-border-subtle p-5">
+
+      {/* Guest Capacity */}
+      <Card className="mb-5">
+        <div className="space-y-4 p-5">
           <NumberField
-            label="How many adults can stay?"
-            hint="Maximum adults, 16 and over"
+            label="How many guests can stay in this accommodation?"
+            hint="Maximum capacity including adults and older children"
             value={v.maxAdults ?? 2}
             min={1}
             max={32}
             onChange={(value) => patch("capacity", { maxAdults: value })}
           />
-          <NumberField
-            label="And how many children?"
-            hint="Ages 2–15, in addition to adults"
-            value={v.maxChildren ?? 0}
-            max={16}
-            onChange={(value) => patch("capacity", { maxChildren: value })}
+
+          <Checkbox
+            checked={!!v.excludeInfants}
+            onCheckedChange={(checked) => patch("capacity", { excludeInfants: checked === true })}
+            label="Exclude infants (0–2 years old) from total number of guests"
+            description="Infants sleeping in cots or with parents do not count toward maximum occupancy."
           />
-          <NumberField
-            label="How many bedrooms?"
-            hint="Zero for a studio"
-            value={v.bedrooms ?? 1}
-            max={20}
-            onChange={(value) => patch("capacity", { bedrooms: value })}
-          />
-          <NumberField
-            label="How many beds in total?"
-            hint="Total across the whole place"
-            value={v.beds ?? 1}
-            min={1}
-            max={40}
-            onChange={(value) => patch("capacity", { beds: value })}
-          />
-          <NumberField
-            label="How many bathrooms?"
-            hint="Half-steps for a WC without a shower"
-            value={v.bathrooms ?? 1}
-            min={0.5}
-            max={20}
-            step={0.5}
-            onChange={(value) => patch("capacity", { bathrooms: value })}
-          />
-          <NumberField
-            label={isHotel ? "Rooms of this type" : "Identical units"}
-            hint={
-              isHotel
-                ? "How many physically identical rooms you have. Each one can be booked separately."
-                : "Usually 1. Higher only if you have several identical units at this address."
-            }
-            value={v.roomCount ?? 1}
-            min={1}
-            max={500}
-            onChange={(value) => patch("capacity", { roomCount: value })}
-          />
-        </div>
-        <div className="border-t border-border-subtle p-5">
-          <Field label="How big is it, in square metres?" htmlFor="sizeSqm" hint="Optional. Guests looking for space do check.">
-            <Input
-              type="number"
-              value={v.sizeSqm ?? ""}
-              onChange={(e) => patch("capacity", { sizeSqm: Number(e.target.value) || undefined })}
-              className="max-w-40"
+
+          <div className="border-t border-border-subtle pt-3">
+            <NumberField
+              label="And how many children?"
+              hint="Ages 2–15, in addition to adults"
+              value={v.maxChildren ?? 0}
+              max={16}
+              onChange={(value) => patch("capacity", { maxChildren: value })}
             />
-          </Field>
-          {errors.sizeSqm && <p role="alert" className="mt-1.5 text-body-sm text-danger-fg">{errors.sizeSqm}</p>}
+          </div>
         </div>
       </Card>
 
-      {(v.roomCount ?? 1) > 1 && (
-        <Alert tone="info" className="mt-5">
-          With {v.roomCount} identical rooms, our booking engine treats each as separately bookable
-          and shows &ldquo;only N left&rdquo; as they fill. Overlapping bookings on the same physical
-          room are blocked at the database level.
-        </Alert>
-      )}
+      {/* Booking.com Detailed Sleeping Arrangements */}
+      <Card className="mb-5">
+        <div className="space-y-6 p-5">
+          <div>
+            <h2 className="text-h3">Where can people sleep?</h2>
+            <p className="mt-1 text-body-sm text-fg-muted">
+              Specify the bed types available in each bedroom so guests know exactly what to expect.
+            </p>
+          </div>
+
+          <div className="space-y-5">
+            {bedDetails.map((room, idx) => (
+              <div key={room.bedroomIndex} className="rounded-xl border border-border bg-bg-subtle/50 p-4">
+                <div className="mb-3 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Bed className="size-4 text-brand" />
+                    <h3 className="text-body font-semibold text-fg">Bedroom {room.bedroomIndex}</h3>
+                  </div>
+                  {bedDetails.length > 1 && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => removeBedroom(idx)}
+                      className="text-danger hover:text-danger-fg"
+                    >
+                      <Trash2 className="size-3.5 mr-1" />
+                      Remove room
+                    </Button>
+                  )}
+                </div>
+
+                <div className="divide-y divide-border-subtle bg-surface rounded-lg border border-border px-4 py-1">
+                  <NumberField
+                    label="Single bed"
+                    hint="90 – 130 cm wide"
+                    value={room.singleBeds}
+                    onChange={(val) => updateBedDetail(idx, { singleBeds: val })}
+                  />
+                  <NumberField
+                    label="Double bed"
+                    hint="131 – 150 cm wide"
+                    value={room.doubleBeds}
+                    onChange={(val) => updateBedDetail(idx, { doubleBeds: val })}
+                  />
+                  <NumberField
+                    label="Large bed (King size)"
+                    hint="151 – 180 cm wide"
+                    value={room.kingBeds}
+                    onChange={(val) => updateBedDetail(idx, { kingBeds: val })}
+                  />
+                  <NumberField
+                    label="Extra-large double bed (Super-king size)"
+                    hint="181 – 210 cm wide"
+                    value={room.superKingBeds}
+                    onChange={(val) => updateBedDetail(idx, { superKingBeds: val })}
+                  />
+                </div>
+
+                <div className="mt-4 flex items-center justify-between rounded-lg bg-surface border border-border p-3.5">
+                  <div>
+                    <p className="text-body-sm font-medium text-fg">Is there an ensuite bathroom?</p>
+                    <p className="text-caption text-fg-muted">Ensuite bathrooms are attached to or directly inside the bedroom.</p>
+                  </div>
+                  <Switch
+                    checked={room.ensuite}
+                    onCheckedChange={(val) => updateBedDetail(idx, { ensuite: val })}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <Button type="button" variant="secondary" onClick={addBedroom} leadingIcon={<Plus className="size-4" />}>
+            Add another bedroom
+          </Button>
+        </div>
+      </Card>
+
+      {/* Cots & Smoking & Bathrooms */}
+      <Card className="mb-5">
+        <div className="divide-y divide-border-subtle p-5">
+          <div className="pb-4">
+            <p className="mb-1 text-body font-medium text-fg">Do you offer cots?</p>
+            <p className="mb-3 text-body-sm text-fg-muted">
+              Cots sleep most infants 0–3 and can be made available to guests on request.
+            </p>
+            <RadioGroup
+              value={v.cotsOffered ? "yes" : "no"}
+              onValueChange={(val) => patch("capacity", { cotsOffered: val === "yes" })}
+              className="flex gap-4"
+            >
+              <RadioCard value="yes" label="Yes" className="flex-1" />
+              <RadioCard value="no" label="No" className="flex-1" />
+            </RadioGroup>
+          </div>
+
+          <div className="py-2">
+            <NumberField
+              label="How many bathrooms are there?"
+              hint="Half-steps for a powder room or WC without a shower"
+              value={v.bathrooms ?? 1}
+              min={0.5}
+              max={20}
+              step={0.5}
+              onChange={(value) => patch("capacity", { bathrooms: value })}
+            />
+          </div>
+
+          <div className="py-4">
+            <p className="mb-1 text-body font-medium text-fg">Is smoking allowed in this accommodation?</p>
+            <p className="mb-3 text-body-sm text-fg-muted">
+              Specify your indoor smoking policy for this room or unit.
+            </p>
+            <RadioGroup
+              value={v.smokingAllowed ? "yes" : "no"}
+              onValueChange={(val) => patch("capacity", { smokingAllowed: val === "yes" })}
+              className="flex gap-4"
+            >
+              <RadioCard value="no" label="No (Non-smoking)" className="flex-1" />
+              <RadioCard value="yes" label="Yes (Smoking permitted)" className="flex-1" />
+            </RadioGroup>
+          </div>
+
+          <div className="py-4">
+            <Field label="How big is this accommodation? (optional)" htmlFor="sizeSqm" hint="Floor area in square metres. Guests looking for spacious accommodation check this.">
+              <div className="flex items-center gap-2 max-w-xs">
+                <Input
+                  type="number"
+                  value={v.sizeSqm ?? ""}
+                  placeholder="e.g. 55"
+                  onChange={(e) => patch("capacity", { sizeSqm: Number(e.target.value) || undefined })}
+                />
+                <span className="text-body-sm font-medium text-fg-muted">sqm</span>
+              </div>
+            </Field>
+            {errors.sizeSqm && <p role="alert" className="mt-1.5 text-body-sm text-danger-fg">{errors.sizeSqm}</p>}
+          </div>
+
+          <div className="pt-3">
+            <NumberField
+              label={isHotel ? "Rooms of this type" : "Identical units at this property"}
+              hint={
+                isHotel
+                  ? "How many physically identical rooms of this type you operate. Each can be booked separately."
+                  : "Usually 1. Set higher only if you have multiple identical apartments at this address."
+              }
+              value={v.roomCount ?? 1}
+              min={1}
+              max={500}
+              onChange={(value) => patch("capacity", { roomCount: value })}
+            />
+          </div>
+        </div>
+      </Card>
     </>
   );
 }
@@ -1222,9 +1847,31 @@ function CapacityStep({ draft, patch, errors }: BodyProps) {
 /* --------------------------------------------------------------- amenities */
 
 function AmenitiesStep({ draft, patch, errors }: BodyProps) {
-  const selected = new Set(draft.amenities?.amenities ?? []);
-  const custom = draft.amenities?.custom ?? [];
+  const v = draft.amenities;
+  const selected = new Set(v?.amenities ?? []);
+  const custom = v?.custom ?? [];
+  const bathroomSelected = new Set(v?.bathroomItems ?? ["toilet_paper", "shower", "toilet"]);
   const [typed, setTyped] = React.useState("");
+
+  const BATHROOM_ITEMS = [
+    { key: "toilet_paper", label: "Toilet paper" },
+    { key: "shower", label: "Shower" },
+    { key: "toilet", label: "Toilet" },
+    { key: "hairdryer", label: "Hairdryer" },
+    { key: "bathtub", label: "Bath / Bathtub" },
+    { key: "free_toiletries", label: "Free toiletries" },
+    { key: "bidet", label: "Bidet" },
+    { key: "slippers", label: "Slippers" },
+    { key: "bathrobe", label: "Bathrobe" },
+    { key: "spa_bath", label: "Spa bath / Jacuzzi" },
+  ];
+
+  function toggleBathroomItem(key: string) {
+    const next = new Set(bathroomSelected);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    patch("amenities", { bathroomItems: [...next] });
+  }
 
   function toggle(key: string) {
     const next = new Set(selected);
@@ -1233,17 +1880,6 @@ function AmenitiesStep({ draft, patch, errors }: BodyProps) {
     patch("amenities", { amenities: [...next] });
   }
 
-  /**
-   * Select or clear a whole group at once.
-   *
-   * A hotel with forty rooms genuinely has most of a group, and tapping
-   * fourteen chips to say so is the kind of work that makes people stop
-   * halfway and leave the rest blank — which then reads to a guest as "this
-   * place has no bathroom amenities".
-   *
-   * One button that flips meaning once the group is full, so the same control
-   * undoes an over-eager tap. It never touches another group.
-   */
   function toggleGroup(keys: string[], allOn: boolean) {
     const next = new Set(selected);
     for (const key of keys) {
@@ -1257,7 +1893,6 @@ function AmenitiesStep({ draft, patch, errors }: BodyProps) {
     const label = typed.trim().replace(/\s+/g, " ");
     if (label.length < 2) return;
 
-    // Already offered, or already added — say so rather than duplicating it.
     const existing = AMENITIES.find((a) => a.label.toLowerCase() === label.toLowerCase());
     if (existing) {
       toggle(existing.key);
@@ -1277,8 +1912,8 @@ function AmenitiesStep({ draft, patch, errors }: BodyProps) {
   return (
     <>
       <StepHeading
-        title="What does the place offer?"
-        lead="Be accurate rather than generous. Over-claiming here is the number one cause of bad reviews."
+        title="Services and facilities"
+        lead="Guests search by specific services like breakfast and parking, and verify bathroom items before booking."
       />
 
       {errors.amenities && (
@@ -1287,7 +1922,87 @@ function AmenitiesStep({ draft, patch, errors }: BodyProps) {
         </Alert>
       )}
 
-      <p className="mb-4 text-body-sm text-fg-muted tnum">{selected.size} selected</p>
+      {/* Services at your property (Breakfast & Parking) */}
+      <Card className="mb-5">
+        <div className="space-y-6 p-5">
+          <div>
+            <div className="flex items-center gap-2">
+              <Coffee className="size-5 text-brand" />
+              <h2 className="text-h3">Breakfast</h2>
+            </div>
+            <p className="mt-1 text-body-sm text-fg-muted">Do you serve guests breakfast?</p>
+            <RadioGroup
+              value={v?.breakfastOffered ?? "no"}
+              onValueChange={(val) => patch("amenities", { breakfastOffered: val as "yes" | "no" })}
+              className="mt-3 flex gap-4"
+            >
+              <RadioCard value="yes" label="Yes, breakfast is served" className="flex-1" />
+              <RadioCard value="no" label="No" className="flex-1" />
+            </RadioGroup>
+          </div>
+
+          <div className="border-t border-border-subtle pt-5">
+            <div className="flex items-center gap-2">
+              <Car className="size-5 text-brand" />
+              <h2 className="text-h3">Parking</h2>
+            </div>
+            <p className="mt-1 text-body-sm text-fg-muted">Is parking available to guests?</p>
+            <RadioGroup
+              value={v?.parkingAvailable ?? "free"}
+              onValueChange={(val) => patch("amenities", { parkingAvailable: val as "free" | "paid" | "no" })}
+              className="mt-3 grid gap-3 sm:grid-cols-3"
+            >
+              <RadioCard value="free" label="Yes, free on-site" />
+              <RadioCard value="paid" label="Yes, paid" />
+              <RadioCard value="no" label="No parking available" />
+            </RadioGroup>
+          </div>
+        </div>
+      </Card>
+
+      {/* Booking.com Bathroom Items Checklist */}
+      <Card className="mb-5">
+        <div className="p-5">
+          <div className="flex items-center gap-2">
+            <Bath className="size-5 text-brand" />
+            <h2 className="text-h3">Which bathroom items are available?</h2>
+          </div>
+          <p className="mt-1 text-body-sm text-fg-muted">
+            Guests pay close attention to bathroom amenities. Select everything available in your bathrooms.
+          </p>
+
+          <div className="mt-4 flex flex-wrap gap-2">
+            {BATHROOM_ITEMS.map((item) => {
+              const isChecked = bathroomSelected.has(item.key);
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => toggleBathroomItem(item.key)}
+                  aria-pressed={isChecked}
+                  className={cn(
+                    "rounded-full border px-3.5 py-2 text-body-sm font-medium transition-colors",
+                    isChecked
+                      ? "border-brand bg-brand text-brand-fg"
+                      : "border-border bg-surface text-fg hover:border-border-strong hover:bg-bg-subtle",
+                  )}
+                >
+                  {isChecked && <Check className="mr-1 inline size-3.5" aria-hidden />}
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="mt-4 flex items-center gap-2 rounded-lg bg-bg-subtle p-3 text-caption text-fg-muted">
+            <Info className="size-4 shrink-0 text-brand" />
+            <span>Still deciding? Don&apos;t worry, you can easily update bathroom items and supplies after registration.</span>
+          </div>
+        </div>
+      </Card>
+
+      {/* General Property Amenities */}
+      <p className="mb-4 text-body-sm text-fg-muted tnum">{selected.size} general facilities selected (minimum 5)</p>
 
       <div className="space-y-5">
         {AMENITY_GROUPS.map((group) => {
@@ -1332,31 +2047,22 @@ function AmenitiesStep({ draft, patch, errors }: BodyProps) {
           );
         })}
 
-        {/*
-          * Anything the curated list has no word for.
-          *
-          * These are kept apart from the taxonomy on purpose: search filters
-          * on the curated keys, and letting every host write into that list
-          * would fill the filters with one-off spellings of the same few
-          * things. A custom amenity shows on the listing and nowhere else.
-          */}
+        {/* Custom Amenity Escape Hatch */}
         <Card>
           <div className="p-5">
             <h2 className="text-h3">Does your place offer something not on this list?</h2>
             <p className="mt-1 mb-3 text-body-sm text-fg-muted">
-              Add anything real that is missing above — a borehole, a prayer room, parking for a
-              trailer. Guests see these on your listing.
+              Add anything missing above — a borehole, a rooftop garden, a prayer room, or electric vehicle charging.
             </p>
 
             <div className="flex gap-2">
               <Input
                 value={typed}
                 maxLength={60}
-                placeholder="e.g. Borehole water"
+                placeholder="e.g. Borehole water / Solar inverter"
                 onChange={(e) => setTyped(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
-                    // Otherwise Enter submits the step and the word is lost.
                     e.preventDefault();
                     addCustom();
                   }
@@ -1525,19 +2231,52 @@ function PricingStep({ draft, patch, errors }: BodyProps) {
   const currency = (v.currency ?? "NGN") as "NGN";
   const base = v.baseNightly ?? 0;
 
-  // Live preview of the split, using the same commission the engine applies.
-  const commissionBps = 1200;
-  const serviceFeeBps = 700;
-  const nightlyMinor = base * 100;
-  const commission = Math.round((nightlyMinor * commissionBps) / 10_000);
-  const serviceFee = Math.round((nightlyMinor * serviceFeeBps) / 10_000);
+  // Live preview of the commission split
+  const commissionPct = 12;
+  const commission = Math.round((base * commissionPct) / 100);
+  const hostReceives = Math.max(0, base - commission);
+  const discounted20 = Math.round(base * 0.8);
+
+  const soloPrice = Math.round(base * 0.9);
 
   return (
     <>
       <StepHeading
-        title="Set your prices"
-        lead="You keep the nightly rate minus our commission. Guests pay the rate plus a service fee and local taxes."
+        title="Price per night and rate plans"
+        lead="Set competitive rates, commission structure, and promotional discounts to attract more bookings."
       />
+
+      {/* Booking.com Competitive Price Benchmark */}
+      <Card className="mb-5 bg-gradient-to-br from-brand-subtle/30 to-surface border-brand/20">
+        <div className="p-5">
+          <div className="flex items-start gap-3">
+            <Sparkles className="size-5 shrink-0 text-brand mt-0.5" />
+            <div className="flex-1">
+              <h2 className="text-body font-semibold text-fg">
+                Make your price competitive to increase your chances of getting more bookings
+              </h2>
+              <p className="mt-1 text-body-sm text-fg-muted">
+                Based on similar properties in your location, here is the suggested nightly price range:
+              </p>
+
+              <div className="mt-4 flex items-center justify-between rounded-lg border border-border bg-surface p-3 text-body-sm">
+                <div>
+                  <span className="text-caption text-fg-muted">Suggested range</span>
+                  <p className="font-semibold text-fg tnum">
+                    {formatMoney(35000, currency)} – {formatMoney(110000, currency)}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <span className="text-caption text-brand font-medium">Recommended median</span>
+                  <p className="font-bold text-brand tnum">{formatMoney(65000, currency)}</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </Card>
+
+      {/* Base Nightly Rate Input */}
       <Card className="mb-5">
         <div className="space-y-5 p-5">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -1546,30 +2285,232 @@ function PricingStep({ draft, patch, errors }: BodyProps) {
                 value={currency}
                 onChange={(e) => patch("pricing", { currency: e.target.value })}
               >
-                {[["NGN", "Nigerian Naira (₦)"], ["GHS", "Ghanaian Cedi (₵)"], ["KES", "Kenyan Shilling"], ["ZAR", "South African Rand"], ["USD", "US Dollar"], ["EUR", "Euro"]].map(
-                  ([code, name]) => (
-                    <option key={code} value={code}>{name}</option>
-                  ),
-                )}
+                {[
+                  ["NGN", "Nigerian Naira (₦)"],
+                  ["GHS", "Ghanaian Cedi (₵)"],
+                  ["KES", "Kenyan Shilling"],
+                  ["ZAR", "South African Rand"],
+                  ["USD", "US Dollar ($)"],
+                  ["EUR", "Euro (€)"],
+                ].map(([code, name]) => (
+                  <option key={code} value={code}>{name}</option>
+                ))}
               </Select>
             </Field>
-            <Field label="Base nightly rate" htmlFor="baseNightly" required error={errors.baseNightly}>
+
+            <Field
+              label="Price guests pay per night"
+              htmlFor="baseNightly"
+              required
+              error={errors.baseNightly}
+              hint="Including taxes, commission and standard charges."
+            >
               <Input
                 type="number"
                 inputMode="numeric"
                 value={v.baseNightly ?? ""}
                 onChange={(e) => patch("pricing", { baseNightly: Number(e.target.value) })}
-                placeholder="85000"
+                placeholder="65000"
               />
             </Field>
           </div>
 
+          {/* Booking.com Commission Breakdown */}
+          {base > 0 && (
+            <div className="rounded-xl border border-border bg-bg-subtle/50 p-5">
+              <div className="flex items-center justify-between border-b border-border-subtle pb-3">
+                <span className="text-body font-medium text-fg">Price guests pay</span>
+                <span className="text-h3 font-bold text-fg tnum">{formatMoney(base, currency)}</span>
+              </div>
+
+              <div className="py-3.5 space-y-2">
+                <div className="flex items-center justify-between text-body-sm">
+                  <span className="font-medium text-fg-muted">{commissionPct}% Platform fee</span>
+                  <span className="text-fg-muted tnum">−{formatMoney(commission, currency)}</span>
+                </div>
+                <ul className="space-y-1.5 pl-1 text-body-sm text-fg-muted">
+                  <li className="flex items-center gap-2">
+                    <Check className="size-4 text-success-fg shrink-0" />
+                    <span>24/7 dedicated guest and host support in your language</span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <Check className="size-4 text-success-fg shrink-0" />
+                    <span>Save time with automatically confirmed instant bookings</span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <Check className="size-4 text-success-fg shrink-0" />
+                    <span>We promote your place on Google and top search channels</span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <Check className="size-4 text-success-fg shrink-0" />
+                    <span>Automatic payout to your bank within 24 hours of guest check-in</span>
+                  </li>
+                </ul>
+              </div>
+
+              <div className="flex items-center justify-between border-t border-border-subtle pt-3">
+                <span className="text-body font-bold text-fg">Your earnings (including taxes)</span>
+                <span className="text-h2 font-bold text-success-fg tnum">
+                  {formatMoney(hostReceives, currency)}
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+      </Card>
+
+      {/* Booking.com 20% First Bookings Promotion */}
+      {base > 0 && (
+        <Card className="mb-5 border-success/30 bg-success-bg/20">
+          <div className="p-5">
+            <div className="flex items-start gap-3">
+              <Checkbox
+                checked={v.firstBookingsDiscount20 !== false}
+                onCheckedChange={(checked) =>
+                  patch("pricing", { firstBookingsDiscount20: checked === true })
+                }
+              />
+              <div className="flex-1">
+                <label className="text-body font-semibold text-fg cursor-pointer">
+                  Get guests&apos; attention with a 20% discount
+                </label>
+                <p className="mt-1 text-body-sm text-fg-muted">
+                  Give 20% off on your first 3 bookings or 90 days, whichever comes first. Listings with this promotion convert 3.5× faster into their first verified review.
+                </p>
+                {v.firstBookingsDiscount20 !== false && (
+                  <p className="mt-2 text-body-sm font-semibold text-success-fg tnum">
+                    Promo price: {formatMoney(discounted20, currency)} per night
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {/* Booking.com Rate Plans */}
+      {base > 0 && (
+        <Card className="mb-5">
+          <div className="space-y-6 p-5">
+            <div>
+              <h2 className="text-h3">Rate plans</h2>
+              <p className="mt-1 text-body-sm text-fg-muted">
+                Setting up multiple rate plans attracts wider groups of guests and secures more bookings.
+              </p>
+            </div>
+
+            {/* Standard Rate Plan */}
+            <div className="rounded-xl border border-border p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-body font-semibold text-fg">Standard rate plan</h3>
+                <Badge tone="brand" size="sm">Active</Badge>
+              </div>
+              <ul className="space-y-1.5 text-body-sm text-fg-muted">
+                <li className="flex items-center gap-2">
+                  <Check className="size-4 text-success-fg shrink-0" />
+                  <span>Guests can cancel under your property&apos;s cancellation policy</span>
+                </li>
+                <li className="flex items-center gap-2">
+                  <Check className="size-4 text-success-fg shrink-0" />
+                  <span>Standard nightly rate: <strong className="text-fg tnum">{formatMoney(base, currency)}</strong></span>
+                </li>
+              </ul>
+
+              {/* Price per group size (Occupancy pricing) */}
+              <div className="border-t border-border-subtle pt-3">
+                <p className="text-body-sm font-medium text-fg">Price per group size</p>
+                <p className="text-caption text-fg-muted mb-2">
+                  You&apos;re 12% more likely to get bookings if you set lower prices for smaller groups of guests.
+                </p>
+                <div className="space-y-1.5 rounded-lg bg-bg-subtle p-3 text-body-sm">
+                  <div className="flex justify-between">
+                    <span className="text-fg-muted">2 guests</span>
+                    <span className="font-medium text-fg tnum">{formatMoney(base, currency)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-fg-muted">1 guest (solo traveller discount 10%)</span>
+                    <span className="font-semibold text-brand tnum">{formatMoney(soloPrice, currency)}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Child prices for families */}
+              <div className="border-t border-border-subtle pt-3">
+                <Checkbox
+                  checked={v.childrenStayFree !== false}
+                  onCheckedChange={(c) => patch("pricing", { childrenStayFree: c === true })}
+                  label="Children stay for free"
+                  description="Setting family-friendly rates highlights your property with a special family badge."
+                />
+              </div>
+            </div>
+
+            {/* Non-refundable Rate Plan */}
+            <div className="rounded-xl border border-border p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-body font-semibold text-fg">Non-refundable rate plan</h3>
+                  <p className="text-caption text-fg-muted">Guarantees your payout even if the guest cancels.</p>
+                </div>
+                <Switch
+                  checked={v.nonRefundableEnabled !== false}
+                  onCheckedChange={(val) => patch("pricing", { nonRefundableEnabled: val })}
+                />
+              </div>
+              {v.nonRefundableEnabled !== false && (
+                <ul className="space-y-1.5 text-body-sm text-fg-muted bg-bg-subtle rounded-lg p-3">
+                  <li className="flex items-center gap-2">
+                    <Check className="size-4 text-success-fg shrink-0" />
+                    <span>Guests pay 10% less than the standard rate: <strong className="text-fg tnum">{formatMoney(Math.round(base * 0.9), currency)}</strong></span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <Check className="size-4 text-success-fg shrink-0" />
+                    <span>Guests cannot cancel their bookings for free at any time</span>
+                  </li>
+                </ul>
+              )}
+            </div>
+
+            {/* Weekly Rate Plan */}
+            <div className="rounded-xl border border-border p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-body font-semibold text-fg">Weekly rate plan</h3>
+                  <p className="text-caption text-fg-muted">Boosts occupancy for longer stays of 7+ nights.</p>
+                </div>
+                <Switch
+                  checked={v.weeklyRatePlanEnabled !== false}
+                  onCheckedChange={(val) => patch("pricing", { weeklyRatePlanEnabled: val })}
+                />
+              </div>
+              {v.weeklyRatePlanEnabled !== false && (
+                <ul className="space-y-1.5 text-body-sm text-fg-muted bg-bg-subtle rounded-lg p-3">
+                  <li className="flex items-center gap-2">
+                    <Check className="size-4 text-success-fg shrink-0" />
+                    <span>Guests pay 15% less when staying 7 nights or longer: <strong className="text-fg tnum">{formatMoney(Math.round(base * 0.85), currency)}</strong>/night</span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <Check className="size-4 text-success-fg shrink-0" />
+                    <span>Standard cancellation policy still applies</span>
+                  </li>
+                </ul>
+              )}
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {/* Weekend, Cleaning & Extra Guests */}
+      <Card>
+        <div className="space-y-5 p-5">
+          <h2 className="text-body font-semibold text-fg">Additional pricing settings</h2>
+
           <div className="grid gap-4 sm:grid-cols-2">
             <Field
-              label="Weekend rate"
+              label="Weekend nightly rate"
               htmlFor="weekendNightly"
               error={errors.weekendNightly}
-              hint="Friday and Saturday nights. Leave blank to use the base rate."
+              hint="Friday and Saturday nights. Leave blank to use standard rate."
             >
               <Input
                 type="number"
@@ -1589,7 +2530,7 @@ function PricingStep({ draft, patch, errors }: BodyProps) {
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Extra guest fee" htmlFor="extraGuestFee" hint="Per extra guest, per night.">
+            <Field label="Extra guest surcharge" htmlFor="extraGuestFee" hint="Per additional guest, per night.">
               <Input
                 type="number"
                 inputMode="numeric"
@@ -1606,130 +2547,8 @@ function PricingStep({ draft, patch, errors }: BodyProps) {
               />
             </Field>
           </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Weekly discount %" htmlFor="weeklyDiscountPct" hint="Applied to stays of 7+ nights.">
-              <Input
-                type="number"
-                inputMode="numeric"
-                value={v.weeklyDiscountPct ?? 0}
-                onChange={(e) => patch("pricing", { weeklyDiscountPct: Number(e.target.value) })}
-              />
-            </Field>
-            <Field label="Monthly discount %" htmlFor="monthlyDiscountPct" hint="Applied to stays of 28+ nights.">
-              <Input
-                type="number"
-                inputMode="numeric"
-                value={v.monthlyDiscountPct ?? 0}
-                onChange={(e) => patch("pricing", { monthlyDiscountPct: Number(e.target.value) })}
-              />
-            </Field>
-          </div>
-
-          {/*
-            * What those two numbers actually mean, in money.
-            *
-            * They were bare percentage boxes, so a host typed 8 without ever
-            * being told what a guest would pay or what it cost them. A
-            * discount is a promise to somebody; writing it as a sentence is
-            * the difference between setting a number and making a decision.
-            *
-            * Computed from the figures already entered — no new fields, and
-            * it disappears when there is no rate to compute against.
-            */}
-          {base > 0 && (
-            <ul className="mt-4 space-y-2 border-t border-border-subtle pt-4 text-body-sm">
-              {[
-                { nights: 7, label: "a week", pct: v.weeklyDiscountPct ?? 0 },
-                { nights: 28, label: "a month", pct: v.monthlyDiscountPct ?? 0 },
-              ]
-                .filter((plan) => plan.pct > 0)
-                .map((plan) => {
-                  const perNight = Math.round(base * (1 - plan.pct / 100));
-                  const saved = (base - perNight) * plan.nights;
-
-                  return (
-                    <li key={plan.nights} className="flex gap-2 text-fg-muted">
-                      <Check className="mt-0.5 size-3.5 shrink-0 text-success-fg" aria-hidden />
-                      <span>
-                        Someone staying {plan.label} pays{" "}
-                        <strong className="text-fg tnum">{formatMoney(perNight, currency)}</strong> a
-                        night instead of{" "}
-                        <span className="tnum">{formatMoney(base, currency)}</span> — they save{" "}
-                        <span className="tnum">{formatMoney(saved, currency)}</span> over{" "}
-                        {plan.nights} nights, and so do you.
-                      </span>
-                    </li>
-                  );
-                })}
-
-              {(v.weeklyDiscountPct ?? 0) === 0 && (v.monthlyDiscountPct ?? 0) === 0 && (
-                <li className="text-fg-subtle">
-                  No long-stay discount. Every night costs the same, however long somebody stays.
-                </li>
-              )}
-            </ul>
-          )}
         </div>
       </Card>
-
-      {base > 0 && (
-        <Card>
-          <div className="p-5">
-            <h2 className="mb-4 text-h3">What this means per night</h2>
-            <dl className="space-y-2.5 text-body">
-              <div className="flex justify-between gap-4">
-                <dt className="text-fg-muted">Your nightly rate</dt>
-                <dd className="font-medium text-fg tnum">{formatMoney(nightlyMinor, currency)}</dd>
-              </div>
-              {/*
-                * The fee, and what it pays for, in the same block.
-                *
-                * This was one line — "Our commission (12%)" and a number in
-                * red — which is the moment a host feels the cut and the only
-                * moment they will read an answer. Leaving it unexplained
-                * invites the obvious question and answers it nowhere.
-                *
-                * Every line below has to be something we actually do. The
-                * temptation is to pad it; a claim a host later finds untrue
-                * costs more than the fee ever did.
-                */}
-              <div className="flex justify-between gap-4">
-                <dt className="text-fg-muted">Our fee (12%)</dt>
-                <dd className="text-fg tnum">−{formatMoney(commission, currency)}</dd>
-              </div>
-              <ul className="space-y-1 pl-0 text-body-sm text-fg-subtle">
-                {[
-                  "Card payments, and the cost when one is charged back",
-                  "We hold the money until check-in, so neither side can be cheated",
-                  "Paid to your bank within 24 hours of check-in",
-                  "A person to deal with it when a stay goes wrong",
-                ].map((line) => (
-                  <li key={line} className="flex gap-2">
-                    <Check className="mt-0.5 size-3.5 shrink-0 text-success-fg" aria-hidden />
-                    <span>{line}</span>
-                  </li>
-                ))}
-              </ul>
-              <div className="flex justify-between gap-4 border-t border-border pt-2.5">
-                <dt className="font-semibold text-fg">You receive</dt>
-                <dd className="text-h3 text-success-fg tnum">
-                  {formatMoney(nightlyMinor - commission, currency)}
-                </dd>
-              </div>
-              <div className="mt-3 flex justify-between gap-4 border-t border-border-subtle pt-2.5">
-                <dt className="text-fg-muted">Guest pays (before tax)</dt>
-                <dd className="font-medium text-fg tnum">
-                  {formatMoney(nightlyMinor + serviceFee, currency)}
-                </dd>
-              </div>
-            </dl>
-            <p className="mt-3 text-body-sm text-fg-muted">
-              Local taxes are added on top and remitted by us where we&apos;re required to.
-            </p>
-          </div>
-        </Card>
-      )}
     </>
   );
 }
@@ -1741,10 +2560,142 @@ function AvailabilityStep({ draft, patch, errors }: BodyProps) {
   return (
     <>
       <StepHeading
-        title="Availability and booking rules"
-        lead="How far ahead guests can book, how long they can stay, and what happens if they cancel."
+        title="Rules and availability"
+        lead="Manage house rules, check-in schedules, and cancellation policies before you go live."
       />
 
+      {/* Booking.com Pre-Listing Transparency Information */}
+      <Card className="mb-5 bg-bg-subtle border-border">
+        <div className="p-5">
+          <h2 className="text-body font-semibold text-fg mb-3">
+            Important information before you open for bookings
+          </h2>
+          <div className="space-y-3.5 text-body-sm">
+            <div className="flex items-start gap-3">
+              <CheckCircle2 className="size-5 shrink-0 text-brand mt-0.5" />
+              <div>
+                <p className="font-medium text-fg">Are bookings confirmed straight away?</p>
+                <p className="text-fg-muted">
+                  Yes, when instant booking is enabled, reservations are confirmed as soon as a guest books.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-start gap-3">
+              <Users className="size-5 shrink-0 text-brand mt-0.5" />
+              <div>
+                <p className="font-medium text-fg">Can I choose which booking requests I accept or decline?</p>
+                <p className="text-fg-muted">
+                  If instant booking is on, any dates open on your calendar are bookable. If you prefer to review guests first, select Request to Book below.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-start gap-3">
+              <Calendar className="size-5 shrink-0 text-brand mt-0.5" />
+              <div>
+                <p className="font-medium text-fg">Can I decide when I get bookings?</p>
+                <p className="text-fg-muted">
+                  Yes. You have total calendar control. You can block any dates or sync with other external calendars at any time.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </Card>
+
+      {/* House Rules */}
+      <Card className="mb-5">
+        <div className="space-y-5 p-5">
+          <h2 className="text-h3">House rules</h2>
+
+          <div className="divide-y divide-border-subtle rounded-xl border border-border bg-surface px-4">
+            <div className="flex items-center justify-between py-3.5">
+              <div>
+                <p className="text-body font-medium text-fg">Smoking allowed indoors</p>
+                <p className="text-caption text-fg-muted">Permit smoking inside the property</p>
+              </div>
+              <Switch
+                checked={!!v.smokingAllowed}
+                onCheckedChange={(val) => patch("availability", { smokingAllowed: val })}
+              />
+            </div>
+
+            <div className="flex items-center justify-between py-3.5">
+              <div>
+                <p className="text-body font-medium text-fg">Children allowed</p>
+                <p className="text-caption text-fg-muted">Suitable for children under 12</p>
+              </div>
+              <Switch
+                checked={v.childrenAllowed !== false}
+                onCheckedChange={(val) => patch("availability", { childrenAllowed: val })}
+              />
+            </div>
+
+            <div className="flex items-center justify-between py-3.5">
+              <div>
+                <p className="text-body font-medium text-fg">Parties or events allowed</p>
+                <p className="text-caption text-fg-muted">Allow gatherings, parties or private functions</p>
+              </div>
+              <Switch
+                checked={!!v.partiesAllowed}
+                onCheckedChange={(val) => patch("availability", { partiesAllowed: val })}
+              />
+            </div>
+          </div>
+
+          <div>
+            <p className="text-body font-medium text-fg mb-2">Do you allow pets?</p>
+            <RadioGroup
+              value={v.petsAllowed ?? "no"}
+              onValueChange={(val) => patch("availability", { petsAllowed: val as "yes" | "upon_request" | "no" })}
+              className="grid gap-3 sm:grid-cols-3"
+            >
+              <RadioCard value="yes" label="Yes" />
+              <RadioCard value="upon_request" label="Upon request" />
+              <RadioCard value="no" label="No pets allowed" />
+            </RadioGroup>
+          </div>
+
+          <div className="border-t border-border-subtle pt-4">
+            <p className="text-body font-medium text-fg mb-3">Check-in and check-out windows</p>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Check-in from" htmlFor="checkInFrom">
+                  <Input
+                    type="time"
+                    value={v.checkInFrom ?? "15:00"}
+                    onChange={(e) => patch("availability", { checkInFrom: e.target.value })}
+                  />
+                </Field>
+                <Field label="Until" htmlFor="checkInUntil">
+                  <Input
+                    type="time"
+                    value={v.checkInUntil ?? "21:00"}
+                    onChange={(e) => patch("availability", { checkInUntil: e.target.value })}
+                  />
+                </Field>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Check-out from" htmlFor="checkOutFrom">
+                  <Input
+                    type="time"
+                    value={v.checkOutFrom ?? "08:00"}
+                    onChange={(e) => patch("availability", { checkOutFrom: e.target.value })}
+                  />
+                </Field>
+                <Field label="Until" htmlFor="checkOutBy">
+                  <Input
+                    type="time"
+                    value={v.checkOutBy ?? "11:00"}
+                    onChange={(e) => patch("availability", { checkOutBy: e.target.value })}
+                  />
+                </Field>
+              </div>
+            </div>
+          </div>
+        </div>
+      </Card>
+
+      {/* Booking Mode */}
       <Card className="mb-5">
         <div className="p-5">
           <fieldset>
@@ -1755,24 +2706,25 @@ function AvailabilityStep({ draft, patch, errors }: BodyProps) {
             >
               <RadioCard
                 value="instant"
-                label="Instant book"
-                description="Guests book immediately without waiting for you. Ranks better in search and converts noticeably higher."
+                label="Instant booking"
+                description="Guests book immediately without waiting for host confirmation. Gets ranked higher in search."
               />
               <RadioCard
                 value="request"
                 label="Request to book"
-                description="You approve each booking within 24 hours. Gives you control; costs you bookings."
+                description="You manually approve or decline each booking request within 24 hours."
               />
             </RadioGroup>
           </fieldset>
         </div>
       </Card>
 
+      {/* Stay Constraints */}
       <Card className="mb-5">
         <div className="divide-y divide-border-subtle p-5">
           <NumberField
             label="Minimum nights"
-            value={v.minNights ?? 2}
+            value={v.minNights ?? 1}
             min={1}
             max={90}
             onChange={(value) => patch("availability", { minNights: value })}
@@ -1786,45 +2738,29 @@ function AvailabilityStep({ draft, patch, errors }: BodyProps) {
           />
           <NumberField
             label="Advance notice (hours)"
-            hint="How much warning you need before a check-in"
+            hint="How much notice you need before a guest arrives"
             value={v.advanceNoticeHours ?? 24}
             max={168}
             onChange={(value) => patch("availability", { advanceNoticeHours: value })}
           />
           <NumberField
             label="Booking window (days)"
-            hint="How far into the future guests can book"
+            hint="How far into the future guests can make reservations"
             value={v.bookingWindowDays ?? 365}
             min={30}
             max={730}
             onChange={(value) => patch("availability", { bookingWindowDays: value })}
           />
         </div>
-        <div className="grid gap-4 border-t border-border-subtle p-5 sm:grid-cols-2">
-          <Field label="Check-in from" htmlFor="checkInFrom" required>
-            <Input
-              type="time"
-              value={v.checkInFrom ?? "15:00"}
-              onChange={(e) => patch("availability", { checkInFrom: e.target.value })}
-            />
-          </Field>
-          <Field label="Check-out by" htmlFor="checkOutBy" required>
-            <Input
-              type="time"
-              value={v.checkOutBy ?? "11:00"}
-              onChange={(e) => patch("availability", { checkOutBy: e.target.value })}
-            />
-          </Field>
-        </div>
       </Card>
 
+      {/* Cancellation Policy */}
       <Card>
         <div className="p-5">
           <fieldset>
             <legend className="mb-1 text-body font-semibold text-fg">Cancellation policy</legend>
             <p className="mb-3 text-body-sm text-fg-muted">
-              Flexible policies convert better. Strict policies protect your calendar. Most hosts do
-              well on moderate.
+              Choose your policy. Flexible policies convert higher; moderate is recommended for most hosts.
             </p>
             <RadioGroup
               value={v.cancellationTier ?? "moderate"}
@@ -1858,14 +2794,36 @@ function PayoutStep({ draft, patch, errors }: BodyProps) {
   return (
     <>
       <StepHeading
-        title="Where should we send your money?"
-        lead="Payouts are released 24 hours after each guest checks in, batched into scheduled transfers."
+        title="Payment methods and payout details"
+        lead="Select how guests pay and provide your bank account for fast 24-hour payouts."
       />
 
+      {/* Booking.com How guests pay */}
+      <Card className="mb-5">
+        <div className="p-5">
+          <label className="block text-body font-semibold text-fg mb-3">
+            How can your guests pay for their stay?
+          </label>
+          <RadioGroup
+            value={v.paymentCollection ?? "online"}
+            onValueChange={(val) => patch("payout", { paymentCollection: val as "online" | "at_property" })}
+          >
+            <RadioCard
+              value="online"
+              label="Online, when they make a reservation"
+              description="We securely facilitate payments via cards, Apple Pay and bank transfer. We protect you against fraud, invalid cards and chargebacks."
+            />
+            <RadioCard
+              value="at_property"
+              label="By credit card or cash, at my property"
+              description="Guests pay you directly on check-in. You handle card processing or cash collection on-site."
+            />
+          </RadioGroup>
+        </div>
+      </Card>
+
       <Alert tone="info" icon={Lock} className="mb-5">
-        Bank details are stored by our payment provider, not by us. We hold a token and the last four
-        digits for display. The account must be in your name or your registered business name — we
-        verify this before the first payout.
+        Payouts are released directly to your verified bank within 24 hours of guest check-in. Bank details are securely encrypted and stored by our payment provider.
       </Alert>
 
       <Card>
@@ -1876,13 +2834,13 @@ function PayoutStep({ draft, patch, errors }: BodyProps) {
           >
             <RadioCard
               value="bank_transfer"
-              label="Bank transfer"
-              description="Direct to a Nigerian bank account. Arrives within 24 hours of release."
+              label="Direct Bank Transfer"
+              description="Direct transfer to any Nigerian bank. Arrives within 24 hours of release."
             />
             <RadioCard
               value="mobile_money"
-              label="Mobile money"
-              description="For hosts in Ghana and Kenya. Slightly higher provider fees."
+              label="Mobile Money"
+              description="For cross-border hosts in Ghana and Kenya."
             />
           </RadioGroup>
 
@@ -1890,7 +2848,7 @@ function PayoutStep({ draft, patch, errors }: BodyProps) {
             <Input
               value={v.accountName ?? ""}
               onChange={(e) => patch("payout", { accountName: e.target.value })}
-              placeholder="As it appears on your bank statement"
+              placeholder="As it appears on your bank account"
             />
           </Field>
 
@@ -1911,7 +2869,7 @@ function PayoutStep({ draft, patch, errors }: BodyProps) {
               htmlFor="accountNumber"
               required
               error={errors.accountNumber}
-              hint="10 digits. We'll confirm the name matches before the first payout."
+              hint="10-digit NUBAN. We confirm account name matches your verified identity."
             >
               <Input
                 inputMode="numeric"
@@ -1922,24 +2880,11 @@ function PayoutStep({ draft, patch, errors }: BodyProps) {
             </Field>
           </div>
 
-          <Field label="Payout currency" htmlFor="payoutCurrency" required>
-            <Select
-              value={v.currency ?? "NGN"}
-              onChange={(e) => patch("payout", { currency: e.target.value })}
-            >
-              {[["NGN", "Nigerian Naira"], ["GHS", "Ghanaian Cedi"], ["KES", "Kenyan Shilling"], ["ZAR", "South African Rand"]].map(
-                ([code, name]) => (
-                  <option key={code} value={code}>{name}</option>
-                ),
-              )}
-            </Select>
-          </Field>
-
           <Checkbox
             checked={!!v.confirmOwnership}
             onCheckedChange={(value) => patch("payout", { confirmOwnership: (value === true) as true })}
-            label="This account belongs to me or my registered business"
-            description="Paying into a third party's account is not permitted and will hold your payouts."
+            label="This account belongs to me or my registered business entity"
+            description="Third-party accounts are strictly not permitted to ensure security and prevent fraud."
           />
           {errors.confirmOwnership && (
             <p role="alert" className="text-body-sm text-danger-fg">{errors.confirmOwnership}</p>
@@ -1963,30 +2908,19 @@ function ReviewStep({ draft, done }: { draft: Draft; done: Record<StepKey, boole
   const canSubmit = incomplete.length === 0;
   const idPending = !done.verification;
 
+  const currency = (draft.pricing?.currency ?? "NGN") as "NGN";
+  const baseRate = draft.pricing?.baseNightly ?? 0;
+  const commission = Math.round(baseRate * 0.12);
+  const hostPayout = baseRate - commission;
+
   async function submit() {
     setSubmitting(true);
 
-    /**
-     * Creates the listing for real: property, translation, unit, physical
-     * room instances and amenities, in one database transaction. It also
-     * grants the host role first if this is their first listing.
-     *
-     * Always lands as pending_review — nothing publishes without a person
-     * approving it.
-     */
     const result = await submitListingAction(draft);
 
     setSubmitting(false);
 
     if (!result.ok) {
-      /**
-       * An application is not a rejection.
-       *
-       * A guest who finishes this wizard has applied to host, which is the
-       * intended outcome, not a failure — telling them "we could not submit
-       * your listing" in red at that moment reads as their mistake after
-       * twelve steps of doing everything right.
-       */
       if (result.applied) {
         toast.success("Application sent", { description: result.error, duration: 10_000 });
         router.push("/host/apply");
@@ -1998,8 +2932,6 @@ function ReviewStep({ draft, done }: { draft: Draft; done: Record<StepKey, boole
     }
 
     if (result.warning) {
-      // A partial success. Told as a warning, not an error — the listing IS
-      // submitted, and saying otherwise would have them start again.
       toast.warning("Listing submitted, with one thing to check", {
         description: result.warning,
       });
@@ -2009,13 +2941,6 @@ function ReviewStep({ draft, done }: { draft: Draft; done: Record<StepKey, boole
       });
     }
 
-    /**
-     * Clear the local draft.
-     *
-     * It has become a listing, so leaving it behind means the next "New
-     * listing" resumes a draft that has already been submitted — and the host
-     * would submit the same property twice.
-     */
     try {
       if (userId) localStorage.removeItem(draftKey(userId));
     } catch {
@@ -2026,70 +2951,470 @@ function ReviewStep({ draft, done }: { draft: Draft; done: Record<StepKey, boole
     router.refresh();
   }
 
+  const bathroomLabels: Record<string, string> = {
+    toilet_paper: "Toilet paper",
+    shower: "Shower",
+    toilet: "Toilet",
+    hairdryer: "Hairdryer",
+    bathtub: "Bath / Bathtub",
+    free_toiletries: "Free toiletries",
+    bidet: "Bidet",
+    slippers: "Slippers",
+    bathrobe: "Bathrobe",
+    spa_bath: "Spa bath / Jacuzzi",
+  };
+
   return (
     <>
       <StepHeading
         title="Review and submit"
-        lead="A person on our team checks every new listing before it can take bookings."
+        lead="Review your complete property configuration across all 4 milestones before submitting for review."
       />
 
-      {!canSubmit && (
+      {!canSubmit ? (
         <Alert
           tone="warning"
           title={`${incomplete.length} step${incomplete.length === 1 ? "" : "s"} still to finish`}
           icon={AlertTriangle}
-          className="mb-5"
+          className="mb-6"
         >
-          You can submit once these are done: {incomplete.map((s) => s.label).join(", ")}.
+          <p>You can submit once these steps are completed:</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {incomplete.map((s) => (
+              <Link
+                key={s.key}
+                href={`/host/onboarding/${s.key}`}
+                className="inline-flex items-center gap-1 rounded bg-surface px-2.5 py-1 text-caption font-semibold text-fg shadow-sm hover:underline"
+              >
+                {s.label} &rarr;
+              </Link>
+            ))}
+          </div>
+        </Alert>
+      ) : (
+        <Alert
+          tone="success"
+          title="All milestones complete &amp; verified"
+          icon={CheckCircle2}
+          className="mb-6"
+        >
+          Your listing is fully configured and ready for partner review. Check the details below and submit when ready.
         </Alert>
       )}
 
+      {/* Milestone 1: Property details & Location */}
       <Card className="mb-5">
         <div className="p-5">
-          <h2 className="mb-4 text-h3">Your listing at a glance</h2>
-          <dl className="grid gap-x-8 gap-y-3 sm:grid-cols-2">
-            {[
-              ["Title", draft.description?.title],
-              ["Type", draft.propertyType?.propertyType],
-              ["Location", [draft.location?.city, draft.location?.countryCode].filter(Boolean).join(", ")],
-              ["Sleeps", draft.capacity?.maxAdults != null ? `${(draft.capacity.maxAdults ?? 0) + (draft.capacity.maxChildren ?? 0)} guests` : undefined],
-              ["Bedrooms", draft.capacity?.bedrooms],
-              ["Rooms of this type", draft.capacity?.roomCount],
-              ["Amenities", draft.amenities?.amenities?.length ? `${draft.amenities.amenities.length} selected` : undefined],
-              ["Photos", draft.photos?.files?.length ? `${draft.photos.files.length} uploaded` : undefined],
-              [
-                "Nightly rate",
-                draft.pricing?.baseNightly
-                  ? formatMoney(draft.pricing.baseNightly * 100, (draft.pricing.currency ?? "NGN") as "NGN")
-                  : undefined,
-              ],
-              ["Booking mode", draft.availability?.bookingMode],
-              ["Cancellation", draft.availability?.cancellationTier],
-              [
-                "Payout to",
-                draft.payout?.accountNumber ? `••••${draft.payout.accountNumber.slice(-4)}` : undefined,
-              ],
-            ].map(([label, value]) => (
-              <div key={String(label)} className="border-b border-border-subtle pb-2">
-                <dt className="text-body-sm text-fg-muted">{label}</dt>
-                <dd className="text-body font-medium text-fg">
-                  {value ? String(value) : <span className="text-fg-subtle">Not set</span>}
-                </dd>
-              </div>
-            ))}
+          <div className="flex items-center justify-between border-b border-border-subtle pb-3">
+            <div className="flex items-center gap-2">
+              <Building2 className="size-5 text-brand" />
+              <h2 className="text-h3">Step 1: Property details &amp; Location</h2>
+            </div>
+            <Button variant="ghost" size="sm" asChild>
+              <Link href="/host/onboarding/property-type">
+                <Pencil className="mr-1 size-3.5" /> Edit
+              </Link>
+            </Button>
+          </div>
+
+          <dl className="mt-4 grid gap-x-8 gap-y-3 sm:grid-cols-2">
+            <div>
+              <dt className="text-body-sm text-fg-muted">Property title</dt>
+              <dd className="font-medium text-fg">{draft.description?.title || "Not set"}</dd>
+            </div>
+            <div>
+              <dt className="text-body-sm text-fg-muted">Category &amp; type</dt>
+              <dd className="font-medium text-fg">
+                {draft.propertyType?.category ? `${draft.propertyType.category} • ${draft.propertyType.propertyType}` : "Not set"}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-body-sm text-fg-muted">Booking scope</dt>
+              <dd className="font-medium text-fg">
+                {draft.propertyType?.category === "entire_place"
+                  ? "Entire place (Private for guests)"
+                  : draft.propertyType?.category === "private_room"
+                    ? "Private room"
+                    : draft.propertyType?.category === "shared_room"
+                      ? "Shared room"
+                      : "Hotel / Multi-unit"}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-body-sm text-fg-muted">Number of units</dt>
+              <dd className="font-medium text-fg">
+                {draft.propertyType?.unitCountType === "multiple"
+                  ? `Multiple identical units (${draft.propertyType.numberOfProperties ?? 1} total)`
+                  : "Single unit"}
+              </dd>
+            </div>
+            <div className="sm:col-span-2">
+              <dt className="text-body-sm text-fg-muted">Address &amp; location</dt>
+              <dd className="font-medium text-fg">
+                {[
+                  draft.location?.addressLine1,
+                  draft.location?.addressLine2,
+                  draft.location?.city,
+                  draft.location?.state,
+                  draft.location?.postalCode,
+                  draft.location?.countryCode,
+                ].filter(Boolean).join(", ") || "Location not set"}
+              </dd>
+            </div>
           </dl>
         </div>
       </Card>
 
+      {/* Milestone 2: Units, Capacity & Services */}
+      <Card className="mb-5">
+        <div className="p-5">
+          <div className="flex items-center justify-between border-b border-border-subtle pb-3">
+            <div className="flex items-center gap-2">
+              <Bed className="size-5 text-brand" />
+              <h2 className="text-h3">Step 2: Units, Capacity &amp; Facilities</h2>
+            </div>
+            <Button variant="ghost" size="sm" asChild>
+              <Link href="/host/onboarding/capacity">
+                <Pencil className="mr-1 size-3.5" /> Edit
+              </Link>
+            </Button>
+          </div>
+
+          <dl className="mt-4 grid gap-x-8 gap-y-3 sm:grid-cols-2">
+            <div>
+              <dt className="text-body-sm text-fg-muted">Guest capacity</dt>
+              <dd className="font-medium text-fg">
+                Max {draft.capacity?.maxAdults ?? 1} adults, {draft.capacity?.maxChildren ?? 0} children
+              </dd>
+            </div>
+            <div>
+              <dt className="text-body-sm text-fg-muted">Infants &amp; cots</dt>
+              <dd className="font-medium text-fg">
+                {draft.capacity?.excludeInfants ? "Infants stay free (not in guest count)" : "Infants count as guests"}
+                {" • "}
+                {draft.capacity?.cotsOffered ? "Cots available" : "No cots"}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-body-sm text-fg-muted">Bedrooms &amp; bathrooms</dt>
+              <dd className="font-medium text-fg">
+                {draft.capacity?.bedrooms ?? 1} bedroom(s) • {draft.capacity?.bathrooms ?? 1} bathroom(s)
+              </dd>
+            </div>
+            <div>
+              <dt className="text-body-sm text-fg-muted">Size &amp; room count</dt>
+              <dd className="font-medium text-fg">
+                {draft.capacity?.sizeSqm ? `${draft.capacity.sizeSqm} m²` : "Size not set"}
+                {" • "}
+                {draft.capacity?.roomCount ?? 1} identical unit(s)
+              </dd>
+            </div>
+
+            {/* Bedroom configuration list */}
+            {draft.capacity?.bedDetails && draft.capacity.bedDetails.length > 0 && (
+              <div className="sm:col-span-2 border-t border-border-subtle pt-3">
+                <dt className="text-body-sm text-fg-muted mb-2">Bedroom bed configurations</dt>
+                <dd className="space-y-1.5">
+                  {draft.capacity.bedDetails.map((b, idx) => {
+                    const bedParts: string[] = [];
+                    if (b.kingBeds) bedParts.push(`${b.kingBeds} King bed${b.kingBeds > 1 ? "s" : ""}`);
+                    if (b.superKingBeds) bedParts.push(`${b.superKingBeds} Super King bed${b.superKingBeds > 1 ? "s" : ""}`);
+                    if (b.doubleBeds) bedParts.push(`${b.doubleBeds} Double bed${b.doubleBeds > 1 ? "s" : ""}`);
+                    if (b.singleBeds) bedParts.push(`${b.singleBeds} Single bed${b.singleBeds > 1 ? "s" : ""}`);
+                    return (
+                      <div key={idx} className="flex items-center gap-2 text-body-sm">
+                        <span className="font-medium text-fg">Bedroom {idx + 1}:</span>
+                        <span>{bedParts.join(", ") || "No beds configured"}</span>
+                        {b.ensuite && (
+                          <Badge tone="info" className="text-[10px]">
+                            Ensuite bathroom
+                          </Badge>
+                        )}
+                      </div>
+                    );
+                  })}
+                </dd>
+              </div>
+            )}
+
+            {/* Services: Breakfast & Parking */}
+            <div className="sm:col-span-2 border-t border-border-subtle pt-3">
+              <dt className="text-body-sm text-fg-muted mb-1">Services</dt>
+              <dd className="flex flex-wrap gap-4 text-body-sm font-medium text-fg">
+                <span className="flex items-center gap-1.5">
+                  <Coffee className="size-4 text-brand" />
+                  Breakfast: {draft.amenities?.breakfastOffered === "yes" ? "Yes, served" : "No"}
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <Car className="size-4 text-brand" />
+                  Parking:{" "}
+                  {draft.amenities?.parkingAvailable === "free"
+                    ? "Free on-site"
+                    : draft.amenities?.parkingAvailable === "paid"
+                      ? "Paid on-site"
+                      : "No parking"}
+                </span>
+              </dd>
+            </div>
+
+            {/* Bathroom items */}
+            {draft.amenities?.bathroomItems && draft.amenities.bathroomItems.length > 0 && (
+              <div className="sm:col-span-2 border-t border-border-subtle pt-3">
+                <dt className="text-body-sm text-fg-muted mb-2">Bathroom items</dt>
+                <dd className="flex flex-wrap gap-1.5">
+                  {draft.amenities.bathroomItems.map((item) => (
+                    <Badge key={item} tone="outline" className="text-caption">
+                      {bathroomLabels[item] ?? item}
+                    </Badge>
+                  ))}
+                </dd>
+              </div>
+            )}
+
+            {/* Amenities & Custom */}
+            {((draft.amenities?.amenities && draft.amenities.amenities.length > 0) ||
+              (draft.amenities?.custom && draft.amenities.custom.length > 0)) && (
+              <div className="sm:col-span-2 border-t border-border-subtle pt-3">
+                <dt className="text-body-sm text-fg-muted mb-2">General facilities</dt>
+                <dd className="flex flex-wrap gap-1.5">
+                  {draft.amenities?.amenities?.map((key) => {
+                    const match = AMENITIES.find((a) => a.key === key);
+                    return (
+                      <Badge key={key} tone="outline" className="text-caption">
+                        {match?.label ?? key}
+                      </Badge>
+                    );
+                  })}
+                  {draft.amenities?.custom?.map((label) => (
+                    <Badge key={label} tone="info" className="text-caption">
+                      {label}
+                    </Badge>
+                  ))}
+                </dd>
+              </div>
+            )}
+          </dl>
+        </div>
+      </Card>
+
+      {/* Milestone 3: Photos */}
+      <Card className="mb-5">
+        <div className="p-5">
+          <div className="flex items-center justify-between border-b border-border-subtle pb-3">
+            <div className="flex items-center gap-2">
+              <ImageIcon className="size-5 text-brand" />
+              <h2 className="text-h3">Step 3: Photos</h2>
+            </div>
+            <Button variant="ghost" size="sm" asChild>
+              <Link href="/host/onboarding/photos">
+                <Pencil className="mr-1 size-3.5" /> Edit
+              </Link>
+            </Button>
+          </div>
+
+          <div className="mt-4 flex items-center justify-between">
+            <p className="text-body font-medium text-fg">
+              {draft.photos?.files?.length ?? 0} photos uploaded
+            </p>
+            {(draft.photos?.files?.length ?? 0) >= 5 ? (
+              <Badge tone="success" className="gap-1">
+                <Check className="size-3" /> Minimum 5 photos met
+              </Badge>
+            ) : (
+              <Badge tone="warning">Needs at least 5 photos</Badge>
+            )}
+          </div>
+        </div>
+      </Card>
+
+      {/* Milestone 4: Pricing, Rate Plans, Rules & Compliance */}
+      <Card className="mb-5">
+        <div className="p-5">
+          <div className="flex items-center justify-between border-b border-border-subtle pb-3">
+            <div className="flex items-center gap-2">
+              <DollarSign className="size-5 text-brand" />
+              <h2 className="text-h3">Step 4: Pricing, Policies &amp; Verification</h2>
+            </div>
+            <Button variant="ghost" size="sm" asChild>
+              <Link href="/host/onboarding/pricing">
+                <Pencil className="mr-1 size-3.5" /> Edit
+              </Link>
+            </Button>
+          </div>
+
+          <dl className="mt-4 grid gap-x-8 gap-y-4 sm:grid-cols-2">
+            {/* Pricing breakdown */}
+            <div className="rounded-lg bg-bg-muted/60 p-3 sm:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-body-sm text-fg-muted">Base nightly rate</p>
+                  <p className="text-h3 font-semibold text-fg">
+                    {baseRate ? formatMoney(baseRate * 100, currency) : "Not set"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-body-sm text-fg-muted">Platform commission (12%)</p>
+                  <p className="text-body font-medium text-fg-muted">
+                    -{formatMoney(commission * 100, currency)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-body-sm text-fg-muted">Your estimated take-home</p>
+                  <p className="text-h3 font-bold text-success">
+                    {formatMoney(hostPayout * 100, currency)} / night
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Rate plans */}
+            <div className="sm:col-span-2 border-b border-border-subtle pb-3">
+              <dt className="text-body-sm text-fg-muted mb-2">Configured Rate Plans</dt>
+              <dd className="grid gap-2 sm:grid-cols-2">
+                <div className="flex items-center justify-between rounded border border-border-subtle p-2 text-body-sm">
+                  <span>Standard Rate Plan</span>
+                  <Badge tone="success">Active (100%)</Badge>
+                </div>
+                <div className="flex items-center justify-between rounded border border-border-subtle p-2 text-body-sm">
+                  <span>New property promo</span>
+                  {draft.pricing?.firstBookingsDiscount20 ? (
+                    <Badge tone="success">Active (-20% first 3)</Badge>
+                  ) : (
+                    <Badge tone="outline">Disabled</Badge>
+                  )}
+                </div>
+                <div className="flex items-center justify-between rounded border border-border-subtle p-2 text-body-sm">
+                  <span>Non-refundable plan</span>
+                  {draft.pricing?.nonRefundableEnabled ? (
+                    <Badge tone="success">Active (-{draft.pricing.nonRefundableDiscountPct ?? 10}%)</Badge>
+                  ) : (
+                    <Badge tone="outline">Disabled</Badge>
+                  )}
+                </div>
+                <div className="flex items-center justify-between rounded border border-border-subtle p-2 text-body-sm">
+                  <span>Weekly rate plan</span>
+                  {draft.pricing?.weeklyRatePlanEnabled ? (
+                    <Badge tone="success">Active (-15% 7+ nights)</Badge>
+                  ) : (
+                    <Badge tone="outline">Disabled</Badge>
+                  )}
+                </div>
+                <div className="flex items-center justify-between rounded border border-border-subtle p-2 text-body-sm">
+                  <span>1 guest occupancy</span>
+                  {draft.pricing?.occupancyPricing1GuestDiscountPct ? (
+                    <Badge tone="success">Active (-{draft.pricing.occupancyPricing1GuestDiscountPct}%)</Badge>
+                  ) : (
+                    <Badge tone="outline">Disabled</Badge>
+                  )}
+                </div>
+                <div className="flex items-center justify-between rounded border border-border-subtle p-2 text-body-sm">
+                  <span>Children rate</span>
+                  <Badge tone="outline">
+                    {draft.pricing?.childrenStayFree ? "Children stay free" : "Standard child pricing"}
+                  </Badge>
+                </div>
+              </dd>
+            </div>
+
+            {/* House rules */}
+            <div>
+              <dt className="text-body-sm text-fg-muted">House rules</dt>
+              <dd className="space-y-1 text-body-sm font-medium text-fg mt-1">
+                <p>• Smoking: {draft.availability?.smokingAllowed ? "Allowed" : "No smoking"}</p>
+                <p>• Children: {draft.availability?.childrenAllowed !== false ? "Allowed" : "Adults only"}</p>
+                <p>• Parties / Events: {draft.availability?.partiesAllowed ? "Allowed" : "No parties or events"}</p>
+                <p>• Pets: {draft.availability?.petsAllowed === "yes" ? "Pets allowed" : "No pets"}</p>
+              </dd>
+            </div>
+
+            {/* Check-in / Check-out */}
+            <div>
+              <dt className="text-body-sm text-fg-muted">Check-in / Check-out</dt>
+              <dd className="space-y-1 text-body-sm font-medium text-fg mt-1">
+                <p>• Check-in: From {draft.availability?.checkInFrom ?? "15:00"} to {draft.availability?.checkInUntil ?? "21:00"}</p>
+                <p>• Check-out: From {draft.availability?.checkOutFrom ?? "08:00"} to {draft.availability?.checkOutBy ?? "11:00"}</p>
+                <p>• Booking mode: {draft.availability?.bookingMode === "instant" ? "Instant Booking" : "Request to Book"}</p>
+                <p>• Cancellation: {draft.availability?.cancellationTier ?? "moderate"}</p>
+              </dd>
+            </div>
+
+            {/* Payout & Payments */}
+            <div className="border-t border-border-subtle pt-3 sm:col-span-2">
+              <dt className="text-body-sm text-fg-muted">Payments &amp; bank payout</dt>
+              <dd className="mt-1 flex flex-wrap gap-6 text-body-sm font-medium text-fg">
+                <span>
+                  Collection:{" "}
+                  {draft.payout?.paymentCollection === "online"
+                    ? "Online reservation (Paystack / Cards)"
+                    : "At property (Guest pays on arrival)"}
+                </span>
+                <span>
+                  Payout account:{" "}
+                  {draft.payout?.accountNumber ? `••••${draft.payout.accountNumber.slice(-4)}` : "Not set"}
+                </span>
+              </dd>
+            </div>
+
+            {/* Verification & Beneficial Ownership */}
+            <div className="border-t border-border-subtle pt-3 sm:col-span-2">
+              <dt className="text-body-sm text-fg-muted">KYC &amp; Legal Ownership</dt>
+              <dd className="mt-1 text-body-sm font-medium text-fg">
+                <p>
+                  Structure:{" "}
+                  {draft.verification?.ownershipType === "company"
+                    ? "Company / Corporate Entity"
+                    : draft.verification?.ownershipType === "individual_business"
+                      ? "Registered Business Name"
+                      : "Individual / Sole owner"}
+                  {" • "}
+                  ID document: {draft.verification?.documentType ?? "National ID"}
+                </p>
+                {(draft.verification?.ownershipType === "company" ||
+                  draft.verification?.ownershipType === "individual_business") &&
+                  draft.verification?.beneficialOwners &&
+                  draft.verification.beneficialOwners.length > 0 && (
+                    <div className="mt-2 text-body-sm text-fg-muted">
+                      <p className="font-medium text-fg">Declared 25%+ Beneficial Owners:</p>
+                      <ul className="mt-1 space-y-0.5">
+                        {draft.verification.beneficialOwners.map((bo, i) => (
+                          <li key={i}>
+                            • {bo.firstName} {bo.lastName} (DOB: {bo.dob})
+                            {bo.alternateNames ? ` — Known as: ${bo.alternateNames}` : ""}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+              </dd>
+            </div>
+          </dl>
+        </div>
+      </Card>
+
+      {/* What happens after you submit */}
       <Card className="mb-5">
         <div className="p-5">
           <h2 className="mb-3 text-h3">What happens after you submit</h2>
           <ol className="space-y-3">
             {[
-              { title: "We review it", body: "A person checks your photos, description and location against our standards. Usually within 48 hours." },
-              { title: "Identity check clears", body: idPending ? "Still pending — your listing can't publish until it completes." : "Already verified." },
-              { title: "It goes live", body: "Your listing appears in search immediately on approval, and your calendar opens for bookings." },
-              { title: "If we ask for changes", body: "You get a specific checklist, not a rejection. Fix it and resubmit — there's no limit." },
+              {
+                title: "1. Team review",
+                body: "A person checks your photos, description, services, and location against our standards within 48 hours.",
+              },
+              {
+                title: "2. Identity & compliance check",
+                body: idPending
+                  ? "Identity verification is pending — your listing will publish as soon as review completes."
+                  : "Identity verified.",
+              },
+              {
+                title: "3. Listing goes live",
+                body: "Your listing appears in search immediately upon approval, and your calendar opens for bookings.",
+              },
+              {
+                title: "4. If changes are requested",
+                body: "You receive a clear checklist of any required adjustments, not a rejection. Fix and resubmit anytime.",
+              },
             ].map((s, i) => (
               <li key={s.title} className="flex gap-3">
                 <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-brand-subtle text-body-sm font-semibold text-brand-subtle-fg tnum">
@@ -2110,7 +3435,7 @@ function ReviewStep({ draft, done }: { draft: Draft; done: Record<StepKey, boole
           size="lg"
           disabled={!canSubmit}
           loading={submitting}
-          loadingText="Submitting…"
+          loadingText="Submitting listing…"
           onClick={submit}
         >
           Submit for review

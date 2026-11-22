@@ -3471,6 +3471,7 @@ export type Database = {
           bed_configuration: Json
           bedrooms: number
           beds: number
+          children_stay_free: boolean
           cleaning_fee_minor: number
           created_at: string
           extra_guest_after: number | null
@@ -3481,14 +3482,17 @@ export type Database = {
           max_children: number
           max_infants: number
           max_occupancy: number
+          monthly_discount_pct: number
           name: string
           property_id: string
           security_deposit_minor: number
+          single_guest_discount_pct: number
           size_sqm: number | null
           sort_order: number
           unit_type: string
           updated_at: string
           weekend_nightly_minor: number | null
+          weekly_discount_pct: number
         }
         Insert: {
           base_nightly_minor: number
@@ -3496,6 +3500,7 @@ export type Database = {
           bed_configuration?: Json
           bedrooms?: number
           beds?: number
+          children_stay_free?: boolean
           cleaning_fee_minor?: number
           created_at?: string
           extra_guest_after?: number | null
@@ -3506,14 +3511,17 @@ export type Database = {
           max_children?: number
           max_infants?: number
           max_occupancy: number
+          monthly_discount_pct?: number
           name: string
           property_id: string
           security_deposit_minor?: number
+          single_guest_discount_pct?: number
           size_sqm?: number | null
           sort_order?: number
           unit_type: string
           updated_at?: string
           weekend_nightly_minor?: number | null
+          weekly_discount_pct?: number
         }
         Update: {
           base_nightly_minor?: number
@@ -3521,6 +3529,7 @@ export type Database = {
           bed_configuration?: Json
           bedrooms?: number
           beds?: number
+          children_stay_free?: boolean
           cleaning_fee_minor?: number
           created_at?: string
           extra_guest_after?: number | null
@@ -3531,14 +3540,17 @@ export type Database = {
           max_children?: number
           max_infants?: number
           max_occupancy?: number
+          monthly_discount_pct?: number
           name?: string
           property_id?: string
           security_deposit_minor?: number
+          single_guest_discount_pct?: number
           size_sqm?: number | null
           sort_order?: number
           unit_type?: string
           updated_at?: string
           weekend_nightly_minor?: number | null
+          weekly_discount_pct?: number
         }
         Relationships: [
           {
@@ -3986,6 +3998,7 @@ export type Database = {
           bed_configuration: Json
           bedrooms: number
           beds: number
+          children_stay_free: boolean
           cleaning_fee_minor: number
           created_at: string
           extra_guest_after: number | null
@@ -3996,14 +4009,17 @@ export type Database = {
           max_children: number
           max_infants: number
           max_occupancy: number
+          monthly_discount_pct: number
           name: string
           property_id: string
           security_deposit_minor: number
+          single_guest_discount_pct: number
           size_sqm: number | null
           sort_order: number
           unit_type: string
           updated_at: string
           weekend_nightly_minor: number | null
+          weekly_discount_pct: number
         }
         SetofOptions: {
           from: "*"
@@ -5603,6 +5619,7 @@ export type Database = {
           bed_configuration: Json
           bedrooms: number
           beds: number
+          children_stay_free: boolean
           cleaning_fee_minor: number
           created_at: string
           extra_guest_after: number | null
@@ -5613,14 +5630,17 @@ export type Database = {
           max_children: number
           max_infants: number
           max_occupancy: number
+          monthly_discount_pct: number
           name: string
           property_id: string
           security_deposit_minor: number
+          single_guest_discount_pct: number
           size_sqm: number | null
           sort_order: number
           unit_type: string
           updated_at: string
           weekend_nightly_minor: number | null
+          weekly_discount_pct: number
         }
         SetofOptions: {
           from: "*"

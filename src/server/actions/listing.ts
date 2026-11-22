@@ -292,6 +292,66 @@ export async function submitListingAction(draft: Draft): Promise<SubmitListingRe
     }
   }
 
+  /**
+   * The pricing rules and house rules, onto the rows that price a stay.
+   *
+   * create_listing_from_draft writes the property, its translation, units,
+   * instances and amenities — and nothing from the pricing step beyond the
+   * base rate and cleaning fee, and nothing from house rules at all. So a
+   * host set a 15% weekly discount, ticked "children stay free" and said no
+   * smoking, and every one of those answers was discarded on submit.
+   *
+   * Until 0107 there was nowhere to put them. There is now, and this is what
+   * puts them there.
+   *
+   * Done after the listing exists, like the photos and custom amenities
+   * above, and for the same reason: a failed update here costs a setting the
+   * host can change from the editor, where discarding the listing would cost
+   * them twelve steps.
+   */
+  const pricing = parsed.data.pricing;
+  const availability = parsed.data.availability;
+
+  if (pricing) {
+    const { error: pricingError } = await supabase
+      .from("units")
+      .update({
+        weekly_discount_pct: pricing.weeklyDiscountPct ?? 8,
+        monthly_discount_pct: pricing.monthlyDiscountPct ?? 18,
+        children_stay_free: pricing.childrenStayFree ?? false,
+        single_guest_discount_pct: pricing.occupancyPricing1GuestDiscountPct ?? 0,
+      })
+      .eq("property_id", property.id);
+
+    if (pricingError) {
+      console.error("submitListingAction / pricing rules:", pricingError.message);
+    }
+  }
+
+  if (availability) {
+    /**
+     * house_rules is jsonb and already read by the listing page, which falls
+     * back to all-false when the column is empty — so a property with no
+     * rules written looked identical to one that forbids everything.
+     */
+    const { error: rulesError } = await supabase
+      .from("properties")
+      .update({
+        house_rules: {
+          smoking: availability.smokingAllowed ?? false,
+          parties: availability.partiesAllowed ?? false,
+          children: availability.childrenAllowed ?? true,
+          pets: availability.petsAllowed === "yes",
+          petsOnRequest: availability.petsAllowed === "upon_request",
+        },
+      })
+      .eq("id", property.id);
+
+    if (rulesError) {
+      console.error("submitListingAction / house rules:", rulesError.message);
+    }
+  }
+
   const files = parsed.data.photos?.files ?? [];
 
   if (files.length > 0) {
